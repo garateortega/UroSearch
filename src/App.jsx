@@ -14,6 +14,10 @@ function hoyLocalISO() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
+// Fecha ISO de un Date en hora local.
+function isoLocalDe(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 function horaLocalHM() {
   const d = new Date();
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -1261,6 +1265,13 @@ function PerfilModal({ currentUser, setCurrentUser, onClose }) {
           {msg && <div style={{ ...estiloMsg(msg.startsWith("✓")), marginBottom: 10 }}>{msg}</div>}
           <button onClick={guardar} disabled={guardando} style={{ width: "100%", padding: "11px", fontSize: "var(--fs-2)", fontWeight: 600, background: "var(--primario)", color: "var(--texto-inv)", border: "none", borderRadius: 8, cursor: guardando ? "default" : "pointer", opacity: guardando ? 0.6 : 1, marginTop: 4 }}>{guardando ? "Guardando…" : "Guardar perfil"}</button>
 
+          {/* ── Nombre y color al asignar pacientes ── */}
+          <div style={{ borderTop: "0.5px solid var(--borde)", marginTop: 18, paddingTop: 14 }}>
+            <div style={{ fontSize: "var(--fs-2)", fontWeight: 700, color: "var(--texto)", marginBottom: 4 }}>🎨 Mi etiqueta al asignar pacientes</div>
+            <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginBottom: 10, lineHeight: 1.4 }}>El nombre y el color con que te ve tu equipo en cada paciente a tu cargo.</div>
+            <EditorEtiqueta currentUser={currentUser} />
+          </div>
+
           {/* ── Seguridad de la cuenta ── */}
           <div style={{ borderTop: "0.5px solid var(--borde)", marginTop: 18, paddingTop: 14 }}>
             <div style={{ fontSize: "var(--fs-2)", fontWeight: 700, color: "var(--texto)", marginBottom: 10 }}>🔐 Seguridad de la cuenta</div>
@@ -1582,7 +1593,7 @@ const FUNCIONES_CONFIGURABLES = [
   { grupo: "Hospital", items: [
     ["hosp:tabla", "📋 Tabla quirúrgica"],
     ["hosp:notas", "🗒️ Notas"],
-    ["hosp:prescripciones", "💊 Recetas"],
+    ["hosp:prescripciones", "💊 Recetas y certificados"],
     ["hosp:interconsultas", "📄 Interconsultas"],
     ["hosp:seguimiento", "🔄 Seguimiento"],
   ]},
@@ -1616,7 +1627,13 @@ async function leerFlagsVistos(userId) {
     try { return JSON.parse(localStorage.getItem(`uro_vistos_${userId}`) || "{}"); } catch { return {}; }
   }
 }
-async function marcarFlagVisto(userId, clave, valor = true) {
+let _colaFlags = Promise.resolve(); // de a uno: dos guardados simultáneos se pisaban
+function marcarFlagVisto(userId, clave, valor = true) {
+  const p = _colaFlags.then(() => _marcarFlagVisto(userId, clave, valor));
+  _colaFlags = p.catch(() => {});
+  return p;
+}
+async function _marcarFlagVisto(userId, clave, valor) {
   if (!userId) return;
   let local = {};
   try { local = JSON.parse(localStorage.getItem(`uro_vistos_${userId}`) || "{}"); } catch {}
@@ -1624,9 +1641,10 @@ async function marcarFlagVisto(userId, clave, valor = true) {
   try { localStorage.setItem(`uro_vistos_${userId}`, JSON.stringify(local)); } catch {}
   try {
     // Merge en el servidor: se relee para no pisar flags escritos por otro
-    // dispositivo entre la lectura inicial y este guardado.
+    // dispositivo. Manda el servidor: la copia local puede ser antigua, y con
+    // ella encima el teléfono deshacía el tema o el equipo elegido en el PC.
     const previos = await leerFlagsVistos(userId);
-    const { error } = await supabase.from("perfiles").update({ onboarding_visto: { ...previos, ...local, [clave]: valor } }).eq("id", userId);
+    const { error } = await supabase.from("perfiles").update({ onboarding_visto: { ...local, ...previos, [clave]: valor } }).eq("id", userId);
     if (error) throw error;
   } catch (e) {
     console.warn("[UroSearch] no se pudo guardar el flag de onboarding en el servidor:", e?.message || e);
@@ -2192,13 +2210,15 @@ function EditorSugerencias({ currentUser }) {
   const guardar = () => {
     const limpiar = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, (Array.isArray(v) ? v : []).map((x) => x.trim()).filter(Boolean)]));
     guardarSugSOAP(uid, limpiar(soap));
-    guardarSugRx(uid, limpiar(rx));
+    guardarSugRx(uid, { ...limpiar(rx), ...(leerSugRx(uid).certificados ? { certificados: leerSugRx(uid).certificados } : {}) });
     setMsg("✓ Guardado"); setTimeout(() => setMsg(""), 2500);
   };
   const restaurar = async () => {
     if (!(await uroConfirm("¿Restaurar las sugerencias por defecto? Se perderán tus cambios."))) return;
-    setSoap(SUGERENCIAS_SOAP); setRx(_defRx());
-    guardarSugSOAP(uid, SUGERENCIAS_SOAP); guardarSugRx(uid, _defRx());
+    // Los certificados propios no son sugerencias: se conservan.
+    const rxDef = { ..._defRx(), ...(rx.certificados ? { certificados: leerSugRx(uid).certificados || [] } : {}) };
+    setSoap(SUGERENCIAS_SOAP); setRx(rxDef);
+    guardarSugSOAP(uid, SUGERENCIAS_SOAP); guardarSugRx(uid, rxDef);
     setMsg("Restauradas por defecto"); setTimeout(() => setMsg(""), 2500);
   };
   return (
@@ -2332,7 +2352,7 @@ function datosDeObservaciones(texto) {
 function prepararBorradorLogbook(cirugia, nombreUsuario) {
   const extra = datosDeObservaciones(cirugia.observaciones);
   const borrador = {
-    fecha: cirugia.fecha || new Date().toISOString().slice(0, 10),
+    fecha: cirugia.fecha || hoyLocalISO(),
     iniciales: cirugia.iniciales || "",
     ficha_clinica: cirugia.ficha_clinica || "",
     rut: cirugia.rut || "",
@@ -2886,6 +2906,357 @@ const RX_TEMPLATES = {
 };
 const RX_CATS = [["medicamentos", "💊 Medicamentos"], ["laboratorio", "🧪 Laboratorio"], ["imagen", "🩻 Imagen"], ["indicaciones", "📋 Indicaciones"]];
 
+// ════════════════════════════════════════════════════════════════
+// CERTIFICADOS TIPO (v3.8.0)
+//
+// Cada tipo arma el texto a partir de unos pocos datos; el texto queda
+// editable antes de generar el PDF. Los tipos propios del usuario se guardan
+// junto a sus sugerencias (preferencias_sugerencias.rx.certificados), así que
+// aparecen en todos sus dispositivos sin una tabla nueva.
+//
+// El diagnóstico NO se incluye salvo que se marque: un certificado suele
+// terminar en el empleador, el colegio o una aerolínea.
+// ════════════════════════════════════════════════════════════════
+const MESES_ES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+function fechaLarga(iso) {
+  const m = String(iso || "").slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${+m[3]} de ${MESES_ES[+m[2] - 1]} de ${m[1]}` : "___ de __________ de ____";
+}
+const _sinPunto = (t) => String(t || "").trim().replace(/[.\s]+$/, "");
+// Género según la ficha; sin dato, la forma doble.
+function _gen(sexo) { return (m, f, ambos) => (sexo === "M" ? m : sexo === "F" ? f : ambos); }
+function _certPersona(d) {
+  const g = _gen(d.sexo);
+  const id = [d.rut ? `RUT ${d.rut}` : "RUT ______________", d.edad ? `de ${d.edad} años` : ""].filter(Boolean).join(", ");
+  const menor = d.edad !== "" && Number(d.edad) < 18;
+  return `${menor ? g("el menor", "la menor", "el/la menor") : g("don", "doña", "don/doña")} ${d.nombre || "______________________________"}, ${id}`;
+}
+const _certDx = (d) => (d.incluirDx && _sinPunto(d.diagnostico) ? `, con diagnóstico de ${_sinPunto(d.diagnostico)}` : "");
+// "en el Hospital Base Valdivia" / "en la Clínica Alemana".
+const _conArticulo = (t) => (/^(hospital|centro|instituto|consultorio|cesfam|policl[ií]nico|complejo|servicio)\b/i.test(t) ? `el ${t}` : /^(cl[ií]nica|fundaci[oó]n|posta|unidad|red)\b/i.test(t) ? `la ${t}` : t);
+const _certCentro = (d) => (d.centro ? ` en ${_conArticulo(d.centro)}` : "");
+const _certCierre = (d) => {
+  const g = _gen(d.sexo);
+  const menor = d.edad !== "" && Number(d.edad) < 18;
+  return `Se extiende el presente certificado a solicitud ${menor ? "de su madre, padre o tutor" : g("del interesado", "de la interesada", "del interesado/a")}, ${_sinPunto(d.destino) ? `para ser presentado en ${_sinPunto(d.destino)}` : "para los fines que estime convenientes"}.`;
+};
+const DISPOSITIVOS_URO = {
+  jj: { es: "un catéter ureteral doble J", en: "a double-J ureteral stent" },
+  foley: { es: "una sonda uretrovesical conectada a bolsa recolectora", en: "an indwelling urethral catheter connected to a drainage bag" },
+  cistostomia: { es: "una cistostomía (catéter suprapúbico) conectada a bolsa recolectora", en: "a suprapubic catheter connected to a drainage bag" },
+  nefrostomia: { es: "una nefrostomía percutánea conectada a bolsa recolectora", en: "a percutaneous nephrostomy tube connected to a drainage bag" },
+  urostomia: { es: "una urostomía con bolsa recolectora", en: "a urostomy with a collection bag" },
+  esfinter: { es: "un esfínter urinario artificial implantado", en: "an implanted artificial urinary sphincter" },
+  protesis: { es: "una prótesis peneana implantada", en: "an implanted penile prosthesis" },
+  neuromod: { es: "un neuromodulador sacro implantado", en: "an implanted sacral neuromodulator" },
+};
+const CAMPO_DESTINO = { k: "destino", ancho: true, l: "Presentar en (opcional)", ph: "Ej: su empleador, el establecimiento educacional" };
+const CERT_TIPOS = [
+  { id: "atencion", nombre: "Atención médica", titulo: "CERTIFICADO DE ATENCIÓN MÉDICA", dx: true,
+    campos: [{ k: "fecha", l: "Fecha de atención", t: "date", def: "hoy" }, { k: "desde", l: "Hora de llegada", t: "time" }, { k: "hasta", l: "Hora de término", t: "time" }, CAMPO_DESTINO],
+    texto: (d) => { const g = _gen(d.sexo); return [
+      `Certifico que ${_certPersona(d)}, fue ${g("atendido", "atendida", "atendido/a")} en consulta de Urología${_certCentro(d)} el día ${fechaLarga(d.fecha)}${d.desde && d.hasta ? `, entre las ${d.desde} y las ${d.hasta} horas` : d.desde ? `, a las ${d.desde} horas` : ""}${_certDx(d)}.`,
+      _certCierre(d)]; } },
+  { id: "hospitalizacion", nombre: "Hospitalización", titulo: "CERTIFICADO DE HOSPITALIZACIÓN", dx: true,
+    campos: [{ k: "ingreso", l: "Fecha de ingreso", t: "date", def: "hoy" }, { k: "alta", l: "Fecha de alta (vacío = sigue hospitalizado)", t: "date" }, CAMPO_DESTINO],
+    texto: (d) => { const g = _gen(d.sexo), h = g("hospitalizado", "hospitalizada", "hospitalizado/a"); return [
+      d.alta
+        ? `Certifico que ${_certPersona(d)}, estuvo ${h}${_certCentro(d)} desde el ${fechaLarga(d.ingreso)} hasta el ${fechaLarga(d.alta)}${_certDx(d)}.`
+        : `Certifico que ${_certPersona(d)}, se encuentra ${h}${_certCentro(d)} desde el ${fechaLarga(d.ingreso)} y permanece ${h} a la fecha de emisión de este documento${_certDx(d)}.`,
+      _certCierre(d)]; } },
+  { id: "cirugia", nombre: "Intervención quirúrgica", titulo: "CERTIFICADO DE INTERVENCIÓN QUIRÚRGICA", dx: true,
+    campos: [{ k: "cirugia", l: "Cirugía realizada", ph: "Ej: ureterolitotomía endoscópica láser", ancho: true }, { k: "fecha", l: "Fecha de la cirugía", t: "date", def: "hoy" }, { k: "reposo", l: "Reposo relativo hasta (opcional)", t: "date" }, CAMPO_DESTINO],
+    texto: (d) => { const g = _gen(d.sexo); return [
+      `Certifico que ${_certPersona(d)}, fue ${g("sometido", "sometida", "sometido/a")} a ${_sinPunto(d.cirugia) || "______________________________"} el día ${fechaLarga(d.fecha)}${_certCentro(d)}${_certDx(d)}.`,
+      d.reposo ? `Debe mantener reposo relativo y evitar esfuerzos físicos hasta el ${fechaLarga(d.reposo)}.` : "",
+      _certCierre(d)]; } },
+  { id: "reposo", nombre: "Evitar esfuerzo físico", titulo: "CERTIFICADO MÉDICO", dx: true,
+    nota: "No reemplaza la licencia médica: no justifica ausencia laboral ni genera subsidio.",
+    campos: [{ k: "desde", l: "Desde", t: "date", def: "hoy" }, { k: "hasta", l: "Hasta", t: "date" }, { k: "peso", l: "No levantar más de (kg)", ph: "5" }, CAMPO_DESTINO],
+    texto: (d) => [
+      `Certifico que ${_certPersona(d)}, se encuentra en control por Urología${_certCentro(d)}${_certDx(d)}.`,
+      `Por indicación médica debe evitar el ejercicio y los esfuerzos físicos${_sinPunto(d.peso) ? `, y no levantar más de ${_sinPunto(d.peso)} kg` : ""}, desde el ${fechaLarga(d.desde)}${d.hasta ? ` hasta el ${fechaLarga(d.hasta)}` : " y hasta nuevo control"}.`,
+      _certCierre(d)] },
+  { id: "dispositivo", nombre: "Portador de sonda o catéter", titulo: "CERTIFICADO DE PORTADOR DE DISPOSITIVO UROLÓGICO",
+    campos: [{ k: "disp", l: "Dispositivo", t: "select", ops: [["jj", "Catéter doble J"], ["foley", "Sonda Foley"], ["cistostomia", "Cistostomía"], ["nefrostomia", "Nefrostomía"], ["urostomia", "Urostomía"], ["esfinter", "Esfínter artificial"], ["protesis", "Prótesis peneana"], ["neuromod", "Neuromodulador sacro"]], def: "jj" }, { k: "fecha", l: "Instalado el", t: "date" }, { k: "retiro", l: "Retiro o recambio previsto", t: "date" }, { k: "ingles", l: "Agregar versión en inglés (viajes)", t: "check" }, CAMPO_DESTINO],
+    texto: (d) => { const g = _gen(d.sexo), x = DISPOSITIVOS_URO[d.disp] || DISPOSITIVOS_URO.jj, implante = ["esfinter", "protesis", "neuromod"].includes(d.disp); return [
+      `Certifico que ${_certPersona(d)}, es ${g("portador", "portadora", "portador/a")} de ${x.es} por indicación médica${d.fecha ? `, desde el ${fechaLarga(d.fecha)}` : ""}${d.retiro ? `, con retiro o recambio previsto para el ${fechaLarga(d.retiro)}` : ""}.`,
+      implante ? `El dispositivo puede ser detectado por los equipos de control de seguridad y no debe ser manipulado ni retirado.` : `Se solicita facilitar su acceso a servicios higiénicos. El dispositivo no debe ser manipulado ni retirado por personal no sanitario.`,
+      _certCierre(d),
+      d.ingles ? `To whom it may concern: the patient named above has ${x.en}, placed for medical reasons. ${implante ? "It may be detected by security screening equipment and must not be handled or removed." : "Please allow access to restroom facilities. The device must not be handled or removed by non-medical personnel."}` : ""]; } },
+  { id: "insumos", nombre: "Viaje con insumos", titulo: "CERTIFICADO DE USO DE INSUMOS MÉDICOS",
+    campos: [{ k: "insumos", l: "Insumos", ph: "Ej: 40 sondas vesicales descartables 12 Fr, lubricante y guantes", ancho: true }, { k: "motivo", l: "Para", ph: "Ej: cateterismo vesical intermitente, 4 veces al día", ancho: true }, { k: "ingles", l: "Agregar versión en inglés", t: "check", def: true }, CAMPO_DESTINO],
+    texto: (d) => { return [
+      `Certifico que ${_certPersona(d)}, requiere transportar consigo los siguientes insumos médicos de uso personal: ${_sinPunto(d.insumos) || "______________________________"}${_sinPunto(d.motivo) ? `, para ${_sinPunto(d.motivo)}` : ""}.`,
+      `Estos insumos son necesarios para su salud y debe llevarlos en el equipaje de mano.`,
+      _certCierre(d),
+      d.ingles ? `To whom it may concern: the patient named above must carry personal medical supplies for urological care in carry-on luggage. These supplies are medically necessary during travel.` : ""]; } },
+  { id: "acompanante", nombre: "Acompañante", titulo: "CERTIFICADO DE ACOMPAÑANTE",
+    campos: [{ k: "acomp", l: "Nombre del acompañante", ancho: true }, { k: "acompRut", l: "RUT del acompañante" }, { k: "parentesco", l: "Parentesco", ph: "Ej: hija" }, { k: "fecha", l: "Fecha", t: "date", def: "hoy" }, { k: "desde", l: "Desde las", t: "time" }, { k: "hasta", l: "Hasta las", t: "time" }, CAMPO_DESTINO],
+    texto: (d) => [
+      `Certifico que ${d.acomp || "______________________________"}, RUT ${d.acompRut || "______________"}${_sinPunto(d.parentesco) ? `, ${_sinPunto(d.parentesco)} ${_gen(d.sexo)("del", "de la", "del/la")} paciente` : ""}, acompañó a ${_certPersona(d)}, durante su atención médica${_certCentro(d)} el día ${fechaLarga(d.fecha)}${d.desde && d.hasta ? `, entre las ${d.desde} y las ${d.hasta} horas` : ""}.`,
+      `Se extiende el presente certificado a solicitud de quien acompaña, ${_sinPunto(d.destino) ? `para ser presentado en ${_sinPunto(d.destino)}` : "para los fines que estime convenientes"}.`] },
+  { id: "escolar", nombre: "Escolar", titulo: "CERTIFICADO MÉDICO ESCOLAR", dx: true,
+    campos: [{ k: "bano", l: "Acceso libre al baño y al agua", t: "check", def: true }, { k: "efisica", l: "Eximir de educación física", t: "check" }, { k: "hasta", l: "Hasta", t: "date" }, { ...CAMPO_DESTINO, ph: "Ej: Escuela México, Valdivia" }],
+    texto: (d) => { const hasta = d.hasta ? ` hasta el ${fechaLarga(d.hasta)}` : " hasta nuevo control"; return [
+      `Certifico que ${_certPersona(d)}, se encuentra en control por Urología${_certCentro(d)}${_certDx(d)}.`,
+      d.bano ? `Por indicación médica debe tener acceso libre al baño y a tomar agua durante la jornada escolar, incluso en horas de clases y sin necesidad de autorización previa,${hasta}.` : "",
+      d.efisica ? `Debe ser eximido/a de las clases de educación física y de actividades con riesgo de golpes${hasta}.`.replace("eximido/a", _gen(d.sexo)("eximido", "eximida", "eximido/a")) : "",
+      _sinPunto(d.destino) ? `Se extiende el presente certificado para ser presentado en ${_sinPunto(d.destino)}.` : `Se extiende el presente certificado para ser presentado en su establecimiento educacional.`]; } },
+  { id: "reintegro", nombre: "Reintegro a actividades", titulo: "CERTIFICADO MÉDICO", dx: true,
+    campos: [{ k: "fecha", l: "Puede retomar desde", t: "date", def: "hoy" }, { k: "actividad", l: "Actividades", ph: "Ej: laborales habituales, deportivas" }, { k: "restr", l: "Restricciones (opcional)", ph: "Ej: no levantar más de 10 kg por un mes", ancho: true }, CAMPO_DESTINO],
+    texto: (d) => { const g = _gen(d.sexo); return [
+      `Certifico que ${_certPersona(d)}, fue ${g("evaluado", "evaluada", "evaluado/a")} por Urología${_certCentro(d)}${_certDx(d)}, y desde el punto de vista urológico puede retomar sus actividades ${_sinPunto(d.actividad) || "habituales"} a contar del ${fechaLarga(d.fecha)}${_sinPunto(d.restr) ? `, con la siguiente restricción: ${_sinPunto(d.restr)}` : ", sin restricciones"}.`,
+      _certCierre(d)]; } },
+];
+// Datos que se pueden insertar en un tipo propio.
+const CERT_VARIABLES = [["{paciente}", "Paciente"], ["{rut}", "RUT"], ["{edad}", "Edad"], ["{diagnostico}", "Diagnóstico"], ["{fecha}", "Fecha de hoy"], ["{centro}", "Centro"]];
+function _rellenarPropio(texto, d) {
+  const v = { paciente: d.nombre || "______________________________", rut: d.rut || "______________", edad: d.edad || "____", diagnostico: _sinPunto(d.diagnostico) || "______________________________", fecha: fechaLarga(hoyLocalISO()), centro: d.centro || "______________________________" };
+  return String(texto || "").replace(/\{(paciente|rut|edad|diagnostico|fecha|centro)\}/g, (_, k) => v[k]);
+}
+// Se guardan como texto (JSON por elemento) porque EditorSugerencias recorre
+// todas las listas de rx aplicándoles .trim().
+function leerCertPropios(uid) {
+  const l = leerSugRx(uid)?.certificados;
+  return (Array.isArray(l) ? l : []).map((x) => { try { const o = JSON.parse(x); return o?.n ? o : null; } catch { return null; } }).filter(Boolean);
+}
+function guardarCertPropios(uid, lista) { guardarSugRx(uid, { ...leerSugRx(uid), certificados: lista.map((o) => JSON.stringify(o)) }); }
+
+async function cargarJsPDFSeguro() {
+  try { return (await import("jspdf")).jsPDF; }
+  catch { throw new Error("No se pudo cargar el generador de PDF. Cierra la aplicación por completo y vuelve a abrirla."); }
+}
+
+async function generarCertificadoPDF({ titulo, parrafos, perfil, currentUser, conMembrete, nombrePaciente }) {
+  const jsPDF = await cargarJsPDFSeguro();
+  const doc = new jsPDF({ unit: "mm", format: "letter" });
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 25, ancho = W - 2 * M;
+  const nombreDr = perfil?.nombre_completo || perfil?.nombre || currentUser?.nombre || "";
+  let y = 20;
+  doc.setTextColor(20, 20, 20);
+  if (conMembrete) {
+    const mb = membrete();
+    doc.setFont("times", "bold"); doc.setFontSize(10);
+    [mb.linea1, mb.linea2, mb.linea3, mb.linea4].filter(Boolean).forEach((t) => { doc.text(String(t), M, y); y += 4.4; });
+  } else {
+    doc.setFont("times", "bold"); doc.setFontSize(12); doc.text(nombreDr.toUpperCase(), M, y); y += 5;
+    doc.setFont("times", "normal"); doc.setFontSize(9.5);
+    [perfil?.centro, perfil?.direccion, [perfil?.ciudad, perfil?.region].filter(Boolean).join(", "), [perfil?.telefono ? `Tel: ${perfil.telefono}` : "", perfil?.correo].filter(Boolean).join("   ")].filter(Boolean).forEach((t) => { doc.text(String(t), M, y); y += 4.3; });
+  }
+  y = Math.max(y + 18, 58);
+  doc.setFont("times", "bold"); doc.setFontSize(14);
+  doc.splitTextToSize(titulo, ancho).forEach((l) => { doc.text(l, W / 2, y, { align: "center" }); y += 6.5; });
+  y += 10;
+  doc.setFont("times", "normal"); doc.setFontSize(12);
+  const salto = 6.4;
+  parrafos.forEach((p) => {
+    const lineas = doc.splitTextToSize(p, ancho);
+    if (y + lineas.length * salto > H - 30) { doc.addPage(); y = 25; }
+    doc.text(p, M, y, { align: "justify", maxWidth: ancho, lineHeightFactor: salto / (12 * 0.352778) });
+    y += lineas.length * salto;
+    y += 4;
+  });
+  if (y > H - 80) { doc.addPage(); y = 25; }
+  y += 6;
+  doc.text(`${perfil?.ciudad ? perfil.ciudad + ", " : ""}${fechaLarga(hoyLocalISO())}.`, M, y);
+  // Firma
+  y = Math.max(y + 36, H - 62);
+  const cx = W / 2;
+  doc.setDrawColor(60, 60, 60); doc.setLineWidth(0.3); doc.line(cx - 38, y, cx + 38, y); y += 5;
+  doc.setFont("times", "bold"); doc.setFontSize(11); doc.text(nombreDr, cx, y, { align: "center" }); y += 4.8;
+  doc.setFont("times", "normal"); doc.setFontSize(10);
+  doc.text(rolEfectivo(currentUser) === "residente" ? "Médico Cirujano · Residente de Urología" : "Médico Cirujano · Urología", cx, y, { align: "center" }); y += 4.6;
+  const ids = [perfil?.rut ? `RUT ${perfil.rut}` : "", perfil?.rcm ? `RCM ${perfil.rcm}` : ""].filter(Boolean).join("   ");
+  if (ids) { doc.text(ids, cx, y, { align: "center" }); y += 4.6; }
+  doc.setFontSize(9); doc.setTextColor(90, 90, 90); doc.text("Firma y timbre", cx, y, { align: "center" });
+  const limpio = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  doc.save(`${limpio(titulo).toLowerCase()}_${limpio(nombrePaciente) || "paciente"}.pdf`);
+}
+
+function CertificadosForm({ currentUser, paciente = null }) {
+  const uid = currentUser?.id;
+  const sugRx = useSugRx(uid);
+  const propios = useMemo(() => leerCertPropios(uid), [uid, sugRx]);
+  const [tipoId, setTipoId] = useState(paciente ? "hospitalizacion" : "atencion"); // id de CERT_TIPOS · "libre" · "mio:<n>"
+  const tipo = CERT_TIPOS.find((t) => t.id === tipoId) || null;
+  const [perfil, setPerfil] = useState(null);
+  const [pac, setPac] = useState({
+    nombre: paciente?.iniciales || "", rut: paciente?.rut || "", edad: paciente?.edad != null ? String(paciente.edad) : "",
+    sexo: paciente?.sexo === "M" || paciente?.sexo === "F" ? paciente.sexo : "", diagnostico: paciente?.diagnostico || "",
+  });
+  const [centro, setCentro] = useState("");
+  const [val, setVal] = useState({});
+  const [incluirDx, setIncluirDx] = useState(false);
+  const [conMembrete, setConMembrete] = useState(true);
+  const [editado, setEditado] = useState(null);     // texto corregido a mano (null = el que se arma solo)
+  const [libre, setLibre] = useState({ titulo: "CERTIFICADO MÉDICO", texto: "Certifico que {paciente}, RUT {rut}, " });
+  const [constancia, setConstancia] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const [msg, setMsg] = useState("");
+  const areaRef = useRef(null);
+
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      let p = {};
+      try { p = (await supabase.from("perfiles").select("*").eq("id", uid).single()).data || {}; } catch {}
+      if (!vivo) return;
+      setPerfil(p);
+      setCentro((c) => c || p.centro || "");
+    })();
+    return () => { vivo = false; };
+  }, [uid]);
+
+  // Valores iniciales de cada tipo: lo que ya se sabe del paciente, o "hoy".
+  const ultimaCx = Array.isArray(paciente?.cirugias_realizadas) && paciente.cirugias_realizadas.length ? [...paciente.cirugias_realizadas].sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))).pop() : null;
+  const inicial = (t, k, def) => {
+    if (t === "hospitalizacion" && k === "ingreso" && paciente?.fecha_ingreso) return String(paciente.fecha_ingreso).slice(0, 10);
+    if (t === "hospitalizacion" && k === "alta" && paciente?.estado === "alta" && paciente.fecha_alta) return String(paciente.fecha_alta).slice(0, 10);
+    if (t === "cirugia" && ultimaCx && k === "cirugia") return ultimaCx.nombre || "";
+    if (t === "cirugia" && ultimaCx && k === "fecha") return String(ultimaCx.fecha || "").slice(0, 10);
+    return def === "hoy" ? hoyLocalISO() : (def ?? "");
+  };
+  const valor = (c) => (val[`${tipoId}.${c.k}`] !== undefined ? val[`${tipoId}.${c.k}`] : inicial(tipoId, c.k, c.def));
+  const datos = { ...pac, centro: centro.trim(), incluirDx };
+  if (tipo) tipo.campos.forEach((c) => { datos[c.k] = valor(c); });
+
+  const armado = tipo ? tipo.texto(datos).filter(Boolean).join("\n\n") : _rellenarPropio(libre.texto, { ...datos });
+  const textoFinal = editado ?? armado;
+  const titulo = tipo ? tipo.titulo : (libre.titulo.trim() || "CERTIFICADO MÉDICO").toUpperCase();
+
+  const elegirTipo = (id) => {
+    setTipoId(id); setEditado(null); setMsg("");
+    if (id === "libre") setLibre({ titulo: "CERTIFICADO MÉDICO", texto: "Certifico que {paciente}, RUT {rut}, " });
+    else if (id.startsWith("mio:")) { const p = propios[+id.slice(4)]; if (p) setLibre({ titulo: p.n, texto: p.x }); }
+  };
+  const set = (k, v) => { setVal((p) => ({ ...p, [`${tipoId}.${k}`]: v })); setEditado(null); };
+  const setP = (k, v) => { setPac((p) => ({ ...p, [k]: v })); setEditado(null); };
+  const insertar = (v) => {
+    const ta = areaRef.current, a = ta?.selectionStart ?? libre.texto.length, b = ta?.selectionEnd ?? a;
+    setLibre((p) => ({ ...p, texto: p.texto.slice(0, a) + v + p.texto.slice(b) }));
+    requestAnimationFrame(() => { try { ta.focus(); ta.selectionStart = ta.selectionEnd = a + v.length; } catch {} });
+  };
+  const guardarPropio = () => {
+    const n = libre.titulo.trim();
+    if (!n || !libre.texto.trim()) return setMsg("⚠️ Escribe el título y el texto.");
+    const i = propios.findIndex((p) => p.n.toLowerCase() === n.toLowerCase());
+    const nueva = i >= 0 ? propios.map((p, k) => (k === i ? { n, x: libre.texto } : p)) : [...propios, { n, x: libre.texto }];
+    guardarCertPropios(uid, nueva);
+    setTipoId(`mio:${i >= 0 ? i : nueva.length - 1}`);
+    setMsg("✓ Guardado entre tus certificados.");
+  };
+  const borrarPropio = async () => {
+    const i = +tipoId.slice(4);
+    if (!(await uroConfirm(`¿Eliminar tu certificado «${propios[i]?.n}»?`))) return;
+    guardarCertPropios(uid, propios.filter((_, k) => k !== i));
+    elegirTipo("libre");
+  };
+
+  const emitir = async () => {
+    setMsg("");
+    if (!_nombreIdentifica(pac.nombre)) return setMsg("⚠️ Escribe el nombre completo del paciente: con iniciales el certificado no sirve.");
+    if (!perfil?.nombre_completo && !perfil?.nombre) return setMsg("⚠️ Completa tu nombre en «Mi perfil» antes de emitir certificados.");
+    if (/_{4,}/.test(textoFinal) && !(await uroConfirm("El certificado tiene espacios en blanco (líneas ____) para completar a mano. ¿Emitirlo así?"))) return;
+    setOcupado(true);
+    try {
+      await generarCertificadoPDF({ titulo, parrafos: textoFinal.split(/\n\s*\n/).map((p) => p.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean), perfil, currentUser, conMembrete, nombrePaciente: pac.nombre });
+      registrarEvento("certificado_emitido", { tipo: tipo ? tipo.id : "propio" });
+      let extra = "";
+      if (paciente?.id && constancia) {
+        const r = await crearEvolucion(paciente.id, uid, `Se emite ${titulo.toLowerCase()}:\n${textoFinal}`, "libre");
+        extra = r?.ok ? " Quedó constancia en la ficha." : " No se pudo dejar constancia en la ficha.";
+      }
+      setMsg("✓ Certificado generado." + extra + (!perfil.rut || !perfil.rcm ? " Tu perfil no tiene RUT o RCM, así que no salen en la firma." : ""));
+    } catch (e) { setMsg("⚠️ " + (e?.message || e)); }
+    setOcupado(false);
+  };
+
+  const inp = { ...inputStyle, marginBottom: 0 }, lbl = { ...labelStyle, fontSize: "var(--fs-0)" };
+  const chip = (on) => ({ padding: "7px 12px", fontSize: "var(--fs-1)", fontWeight: 600, borderRadius: 18, cursor: "pointer", border: on ? "1px solid var(--primario)" : "0.5px solid var(--borde)", background: on ? "var(--primario)" : "var(--superficie)", color: on ? "var(--texto-inv)" : "var(--primario)" });
+  const grilla = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10, marginBottom: 12 };
+  const check = (etq, on, fn) => (
+    <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--fs-1)", color: "var(--texto)", cursor: "pointer", minHeight: 34 }}>
+      <input type="checkbox" checked={!!on} onChange={(e) => fn(e.target.checked)} style={{ width: 17, height: 17, flexShrink: 0 }} />{etq}
+    </label>
+  );
+
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
+        {CERT_TIPOS.map((t) => <button key={t.id} type="button" onClick={() => elegirTipo(t.id)} style={chip(tipoId === t.id)}>{t.nombre}</button>)}
+        {propios.map((p, i) => <button key={"mio" + i} type="button" onClick={() => elegirTipo(`mio:${i}`)} style={chip(tipoId === `mio:${i}`)}>★ {p.n}</button>)}
+        <button type="button" onClick={() => elegirTipo("libre")} style={{ ...chip(tipoId === "libre"), border: "1px dashed var(--primario)" }}>+ Redactar otro</button>
+      </div>
+
+      <div style={grilla}>
+        <div style={{ gridColumn: "1 / -1" }}><label style={lbl}>Paciente (nombre completo)</label><input value={pac.nombre} onChange={(e) => setP("nombre", e.target.value)} style={inp} /></div>
+        <div><label style={lbl}>RUT</label><input value={pac.rut} onChange={(e) => setP("rut", e.target.value)} placeholder="12.345.678-9" style={inp} /></div>
+        <div><label style={lbl}>Edad</label><input value={pac.edad} inputMode="numeric" onChange={(e) => setP("edad", e.target.value)} style={inp} /></div>
+        <div><label style={lbl}>Sexo</label><select value={pac.sexo} onChange={(e) => setP("sexo", e.target.value)} style={inp}><option value="">Sin indicar</option><option value="M">Masculino</option><option value="F">Femenino</option></select></div>
+        <div><label style={lbl}>Centro</label><input value={centro} onChange={(e) => { setCentro(e.target.value); setEditado(null); }} placeholder="Hospital Base Valdivia" style={inp} /></div>
+      </div>
+
+      {tipo?.nota && <div style={{ fontSize: "var(--fs-1)", color: "var(--alerta)", background: "var(--alerta-bg)", border: "0.5px solid var(--alerta-borde)", borderRadius: 8, padding: "8px 11px", marginBottom: 12, lineHeight: 1.4 }}>⚠️ {tipo.nota}</div>}
+
+      {tipo && (
+        <div style={grilla}>
+          {tipo.campos.map((c) => (
+            <div key={c.k} style={c.ancho ? { gridColumn: "1 / -1" } : undefined}>
+              {c.t === "check" ? check(c.l, valor(c), (v) => set(c.k, v)) : (<>
+                <label style={lbl}>{c.l}</label>
+                {c.t === "select"
+                  ? <select value={valor(c)} onChange={(e) => set(c.k, e.target.value)} style={inp}>{c.ops.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+                  : <input type={c.t || "text"} value={valor(c)} onChange={(e) => set(c.k, e.target.value)} placeholder={c.ph || ""} style={inp} />}
+              </>)}
+            </div>
+          ))}
+        </div>
+      )}
+      {(tipo?.dx || !tipo) && (
+        <div style={{ marginBottom: 12 }}>
+          {tipo && check("Incluir el diagnóstico (lo leerá quien reciba el certificado)", incluirDx, (v) => { setIncluirDx(v); setEditado(null); })}
+          {(incluirDx || !tipo) && <><label style={lbl}>Diagnóstico</label><input value={pac.diagnostico} onChange={(e) => setP("diagnostico", e.target.value)} style={inp} /></>}
+        </div>
+      )}
+
+      {!tipo && (
+        <div style={{ marginBottom: 12 }}>
+          <label style={lbl}>Título</label>
+          <input value={libre.titulo} onChange={(e) => setLibre({ ...libre, titulo: e.target.value })} style={{ ...inp, marginBottom: 10 }} />
+          <label style={lbl}>Texto del certificado</label>
+          <textarea ref={areaRef} value={libre.texto} onChange={(e) => setLibre({ ...libre, texto: e.target.value })} rows={6} style={{ ...inp, resize: "vertical", lineHeight: 1.5 }} />
+          <div style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center", marginTop: 6 }}>
+            <span style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)" }}>Insertar:</span>
+            {CERT_VARIABLES.map(([v, l]) => <button key={v} type="button" onClick={() => insertar(v)} style={{ padding: "4px 9px", fontSize: "var(--fs-0)", background: "var(--fondo-suave)", color: "var(--primario)", border: "0.5px solid var(--borde)", borderRadius: 12, cursor: "pointer" }}>{l}</button>)}
+          </div>
+          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+            <button type="button" onClick={guardarPropio} style={{ padding: "8px 12px", fontSize: "var(--fs-1)", fontWeight: 600, background: "var(--superficie)", color: "var(--primario)", border: "0.5px solid var(--primario)", borderRadius: 8, cursor: "pointer" }}>★ Guardar como certificado tipo</button>
+            {tipoId.startsWith("mio:") && <button type="button" onClick={borrarPropio} style={{ padding: "8px 12px", fontSize: "var(--fs-1)", background: "none", color: "var(--peligro)", border: "none", cursor: "pointer" }}>Eliminar</button>}
+          </div>
+        </div>
+      )}
+
+      {tipo ? (<>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+          <label style={lbl}>Así quedará el texto (puedes corregirlo)</label>
+          {editado !== null && <button type="button" onClick={() => setEditado(null)} style={{ background: "none", border: "none", color: "var(--primario)", fontSize: "var(--fs-0)", cursor: "pointer", padding: 0 }}>Rehacer</button>}
+        </div>
+        <TextareaAuto value={textoFinal} onChange={(e) => setEditado(e.target.value)} minRows={5} style={{ ...inp, lineHeight: 1.55, marginBottom: 12 }} />
+      </>) : (
+        <div style={{ fontSize: "var(--fs-2)", color: "var(--texto)", background: "var(--fondo-suave)", border: "0.5px solid var(--borde)", borderRadius: 8, padding: "10px 12px", whiteSpace: "pre-wrap", lineHeight: 1.55, marginBottom: 12 }}>{armado}</div>
+      )}
+
+      <div style={{ marginBottom: 12 }}>
+        {check("Con el membrete del hospital (si no, sale con tus datos)", conMembrete, setConMembrete)}
+        {paciente?.id && check("Dejar constancia en la ficha, como evolución", constancia, setConstancia)}
+      </div>
+      {msg && <div style={{ ...estiloMsg(msg.startsWith("✓")), marginBottom: 10 }}>{msg}</div>}
+      <button type="button" onClick={emitir} disabled={ocupado || !perfil} style={{ ...btnPrimary, marginTop: 0, padding: 12, fontWeight: 600, opacity: ocupado || !perfil ? 0.6 : 1 }}>{ocupado ? "Generando…" : "📄 Generar certificado en PDF"}</button>
+    </div>
+  );
+}
+
 // ─── Panel de Prescripciones (exclusivo urólogo): checklists → PDF tipo receta ───
 function PrescripcionesPanel({ currentUser }) {
   const [cat, setCat] = useState("medicamentos");
@@ -3050,7 +3421,10 @@ function PrescripcionesPanel({ currentUser }) {
             {label}{(seleccionados[id]?.length || 0) > 0 ? ` (${seleccionados[id].length})` : ""}
           </button>
         ))}
+        <button onClick={() => { setCat("certificados"); setMsg(""); }} style={{ padding: "7px 12px", fontSize: "var(--fs-1)", fontWeight: 600, borderRadius: 20, cursor: "pointer", border: cat === "certificados" ? "none" : "0.5px solid var(--borde)", background: cat === "certificados" ? "var(--primario)" : "var(--superficie)", color: cat === "certificados" ? "var(--texto-inv)" : "var(--primario)" }}>📜 Certificados</button>
       </div>
+
+      {cat === "certificados" ? <CertificadosForm currentUser={currentUser} /> : (<>
 
       {/* Datos del paciente */}
       <div style={{ background: "var(--fondo-suave)", border: "0.5px solid var(--borde)", borderRadius: 10, padding: "12px", marginBottom: 14 }}>
@@ -3092,6 +3466,7 @@ function PrescripcionesPanel({ currentUser }) {
 
       <button onClick={generarPDF} disabled={generando} style={{ width: "100%", padding: "12px", fontSize: "var(--fs-2)", fontWeight: 600, background: "var(--primario)", color: "var(--texto-inv)", border: "none", borderRadius: 8, cursor: generando ? "default" : "pointer", opacity: generando ? 0.6 : 1 }}>{generando ? "Generando…" : "📄 Generar receta en PDF"}</button>
       <div style={{ fontSize: "var(--fs-xs)", color: "var(--texto-ter)", textAlign: "center", marginTop: 8, lineHeight: 1.4 }}>Los datos del médico salen de tu perfil. La receta lleva la marca de agua de UroSearch.</div>
+      </>)}
     </div>
   );
 }
@@ -3916,7 +4291,7 @@ const PRESET_MAPS = {
   ]}
 };
 
-const VERSION = "v3.7.1";
+const VERSION = "v3.8.0";
 
 // ─── Registro de uso ──────────────────────────────────────────────
 // Mide qué funciones se usan de verdad. Antes la actividad se infería de las
@@ -4152,7 +4527,21 @@ const ESPECIALIDADES = ["Urología", "Medicina General", "Cirugía", "Nefrologí
 // enfermeria: chat + Hospital (sin Biblioteca)
 const ROLES_ASIGNABLES = [["urologo","Urólogo/a"],["residente","Residente"],["interno","Interno/a"],["enfermeria","Enfermería"]];
 const ROL_LABEL = { admin:"Administrador", urologo:"Urólogo/a", residente:"Residente", interno:"Interno/a", enfermeria:"Enfermería" };
-function tabsPorRol(rol, pendientesCount = 0) {
+// Un administrador puede además tener perfil clínico (perfiles.rol_clinico): ve
+// sus pestañas de siempre y, al final, Administración. El rol en la base sigue
+// siendo 'admin', que es lo que validan las políticas y funciones del servidor.
+const rolEfectivo = (u) => (u?.rol === "admin" ? (u.rol_clinico || "admin") : u?.rol);
+// Para los paneles que viven en otros archivos y miran currentUser.rol: a un
+// administrador con perfil clínico se le entrega ese perfil, y le funcionan
+// igual que antes de ser administrador.
+function useUsuarioClinico(u) {
+  return useMemo(() => (u && rolEfectivo(u) !== u.rol ? { ...u, rol: rolEfectivo(u) } : u), [u]);
+}
+const soloAdministra = (u) => u?.rol === "admin" && !u?.rol_clinico;
+function tabsPorRol(rol, pendientesCount = 0, rolClinico = null) {
+  if (rol === "admin" && rolClinico && rolClinico !== "admin") {
+    return [...tabsPorRol(rolClinico), ["admin", `Admin${pendientesCount > 0 ? ` (${pendientesCount})` : ""}`]];
+  }
   const chat = ["chat","Chat"];
   const hospital = ["hospital","Servicio"];
   const biblio = ["conocimiento","Biblioteca"];
@@ -6302,6 +6691,9 @@ const ETIQUETAS_EVENTO = {
   dictado: ["🎤", "Dictó por voz"],
   dictado_cancelado: ["🎤", "Canceló un dictado"],
   prueba_base: ["🧬", "Corrió la prueba de la base"],
+  certificado_emitido: ["📜", "Emitió un certificado"],
+  admin_nombrado: ["🛡️", "Nombró a un administrador"],
+  admin_quitado: ["🛡️", "Quitó a un administrador"],
   ia_uso: ["✨", "Función de IA (visión)"],
   error_js: ["🐞", "Error en la app"],
 };
@@ -6744,7 +7136,7 @@ function ActividadAdmin() {
   );
 }
 
-function AdminPanel() {
+function AdminPanel({ currentUser, setCurrentUser }) {
   const [seccionAdmin, setSeccionAdmin] = useState("cuentas");
   const [perfiles, setPerfiles] = useState([]);
   const [filtro, setFiltro] = useState("pendiente");
@@ -6770,10 +7162,11 @@ function AdminPanel() {
     // Ruta del documento de acreditación (columna nueva; se lee aparte para no
     // depender de las columnas que devuelva listarPerfiles).
     try {
-      const { data } = await supabase.from("perfiles").select("id, documento_path, documento_nombre");
+      let { data, error: e1 } = await supabase.from("perfiles").select("id, documento_path, documento_nombre, rol_clinico, admin_titular");
+      if (e1) ({ data } = await supabase.from("perfiles").select("id, documento_path, documento_nombre")); // sin la migración v3.8.0
       if (data) {
         const m = new Map(data.map((x) => [x.id, x]));
-        setPerfiles((prev) => prev.map((u) => ({ ...u, documento_path: m.get(u.id)?.documento_path || u.documento_path || null, documento_nombre: u.documento_nombre || m.get(u.id)?.documento_nombre || null })));
+        setPerfiles((prev) => prev.map((u) => ({ ...u, rol_clinico: m.get(u.id)?.rol_clinico || null, admin_titular: !!m.get(u.id)?.admin_titular, documento_path: m.get(u.id)?.documento_path || u.documento_path || null, documento_nombre: u.documento_nombre || m.get(u.id)?.documento_nombre || null })));
       }
     } catch {}
   };
@@ -6788,8 +7181,9 @@ function AdminPanel() {
     }
   };
 
-  const filtrados = perfiles.filter(u => filtro === "todos" || u.estado === filtro);
+  const filtrados = perfiles.filter(u => filtro === "todos" || (filtro === "admins" ? u.rol === "admin" : u.estado === filtro));
   const counts = {
+    admins: perfiles.filter(u=>u.rol==="admin").length,
     pendiente: perfiles.filter(u=>u.estado==="pendiente").length,
     aprobado: perfiles.filter(u=>u.estado==="aprobado").length,
     rechazado: perfiles.filter(u=>u.estado==="rechazado").length,
@@ -6809,6 +7203,33 @@ function AdminPanel() {
     const { error } = await supabase.from("perfiles").update({ rol: nuevoRol }).eq("id", userId);
     if (error) { uroToast("Error al cambiar el perfil: " + error.message); return; }
     setPerfiles(perfiles.map(u => u.id === userId ? {...u, rol: nuevoRol} : u));
+  };
+
+  // Nombrar o quitar administradores. El cambio lo hace la base (función
+  // admin_definir_administrador), que valida quién lo pide.
+  const [cambiandoAdmin, setCambiandoAdmin] = useState(null);
+  const definirAdmin = async (u, hacerAdmin) => {
+    const texto = hacerAdmin
+      ? `¿Nombrar administrador a ${u.nombre}?\n\nVerá la pestaña Admin completa: aprobar, suspender y eliminar cuentas, cambiar perfiles, nombrar a otros administradores, ver la actividad de los usuarios y los pacientes de todos los centros, boletines, sugerencias y la configuración de Uros.\n\nConserva sus pestañas de siempre.`
+      : `¿Quitar a ${u.nombre} como administrador?\n\nVuelve a su perfil de ${ROL_LABEL[u.rol_clinico] || "usuario sin asignar"}.`;
+    if (!(await uroConfirm(texto))) return;
+    setCambiandoAdmin(u.id);
+    const { data, error } = await supabase.rpc("admin_definir_administrador", { p_user: u.id, p_admin: hacerAdmin });
+    setCambiandoAdmin(null);
+    if (error) return uroToast("⚠️ " + _errorMigracion(error.message));
+    const fila = Array.isArray(data) ? data[0] : data;
+    setPerfiles(prev => prev.map(x => x.id === u.id ? { ...x, rol: fila?.rol ?? x.rol, rol_clinico: fila?.rol_clinico ?? null, admin_titular: !!fila?.admin_titular } : x));
+    registrarEvento(hacerAdmin ? "admin_nombrado" : "admin_quitado", { cuenta: u.id });
+    crearNotificacion(u.id, hacerAdmin
+      ? "Ahora eres administrador de UroSearch. Cierra la app y vuelve a abrirla para ver la pestaña Admin."
+      : "Ya no eres administrador de UroSearch. Tu perfil y tus datos siguen igual.", "general");
+    uroToast(hacerAdmin ? `✓ ${u.nombre} es administrador. Verá la pestaña al volver a abrir la app.` : `✓ ${u.nombre} ya no es administrador.`);
+  };
+  const cambiarRolClinico = async (u, rol) => {
+    const { error } = await supabase.rpc("admin_definir_rol_clinico", { p_user: u.id, p_rol: rol || null });
+    if (error) return uroToast("⚠️ " + _errorMigracion(error.message));
+    setPerfiles(prev => prev.map(x => x.id === u.id ? { ...x, rol_clinico: rol || null } : x));
+    if (u.id === currentUser?.id && setCurrentUser) setCurrentUser(c => c ? { ...c, rol_clinico: rol || null } : c);
   };
 
   const eliminar = async (userId) => {
@@ -6864,7 +7285,7 @@ function AdminPanel() {
       {error && <div style={{fontSize:"var(--fs-1)",color:"var(--peligro)",background:"var(--peligro-bg)",padding:"8px 10px",borderRadius:6,marginBottom:10}}>{error}</div>}
 
       <div style={{display:"flex",gap:8,marginBottom:14,flexWrap:"wrap"}}>
-        {[["pendiente",`Pendientes (${counts.pendiente})`],["aprobado",`Aprobados (${counts.aprobado})`],["rechazado",`Rechazados (${counts.rechazado})`],["todos","Todos"]].map(([id,label]) => (
+        {[["pendiente",`Pendientes (${counts.pendiente})`],["aprobado",`Aprobados (${counts.aprobado})`],["rechazado",`Rechazados (${counts.rechazado})`],["admins",`Administradores (${counts.admins})`],["todos","Todos"]].map(([id,label]) => (
           <button key={id} onClick={()=>setFiltro(id)} style={{padding:"6px 12px",fontSize:"var(--fs-1)",fontWeight:filtro===id?500:400,borderRadius:6,cursor:"pointer",border:filtro===id?"none":"0.5px solid var(--borde)",background:filtro===id?"var(--primario)":"var(--superficie)",color:filtro===id?"var(--texto-inv)":"var(--texto-sec)"}}>{label}</button>
         ))}
       </div>
@@ -6880,7 +7301,8 @@ function AdminPanel() {
               <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:2}}>
                 <div style={{fontSize:"var(--fs-2)",fontWeight:500,color:"var(--texto)"}}>{u.nombre || "Sin nombre"}</div>
                 <span style={badge(u.estado)}>{u.estado}</span>
-                {u.rol === "admin" && <span style={{fontSize:9,padding:"1px 6px",background:"var(--navy-fijo)",color:"var(--texto-inv)",borderRadius:4,fontWeight:500}}>ADMIN</span>}
+                {u.rol === "admin" && <span style={{fontSize:9,padding:"1px 6px",background:"var(--navy-fijo)",color:"var(--texto-inv)",borderRadius:4,fontWeight:500}}>{u.admin_titular ? "ADMIN TITULAR" : "ADMIN"}</span>}
+                {u.id === currentUser?.id && <span style={{fontSize:9,padding:"1px 6px",background:"var(--exito)",color:"var(--texto-inv)",borderRadius:4,fontWeight:500}}>TÚ</span>}
               </div>
               <div style={{fontSize:"var(--fs-1)",color:"var(--texto-sec)"}}>{u.correo} · {u.especialidad || "Sin especialidad"}</div>
               {u.fecha_registro && <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",marginTop:2}}>Solicitud: {new Date(u.fecha_registro).toLocaleDateString("es-CL")}</div>}
@@ -6901,6 +7323,21 @@ function AdminPanel() {
                   </select>
                   {!ROLES_ASIGNABLES.some(([v])=>v===u.rol) && u.rol!=="admin" && <span style={{fontSize:"var(--fs-xs)",color:"var(--alerta)",fontWeight:600}}>sin asignar</span>}
                 </div>
+              )}
+              {u.rol === "admin" && (
+                <div style={{display:"flex",alignItems:"center",gap:6,marginTop:8,flexWrap:"wrap"}}>
+                  <span style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)"}}>Además de administrar, trabaja como:</span>
+                  <select value={u.rol_clinico || ""} onChange={e=>cambiarRolClinico(u, e.target.value)} style={{padding:"4px 8px",fontSize:"var(--fs-1)",borderRadius:6,border:"0.5px solid var(--borde)",background:"var(--superficie)",color:"var(--texto)",cursor:"pointer"}}>
+                    <option value="">Solo administración</option>
+                    {ROLES_ASIGNABLES.map(([v,l])=><option key={v} value={v}>{l}</option>)}
+                  </select>
+                </div>
+              )}
+              {u.estado === "aprobado" && u.rol !== "admin" && (
+                <button onClick={()=>definirAdmin(u, true)} disabled={cambiandoAdmin===u.id} style={{width:"100%",marginTop:8,padding:"7px",fontSize:"var(--fs-1)",background:"var(--superficie)",color:"var(--primario)",border:"0.5px solid var(--primario)",borderRadius:6,cursor:"pointer",fontWeight:600,opacity:cambiandoAdmin===u.id?0.6:1}}>🛡️ Nombrar administrador</button>
+              )}
+              {u.rol === "admin" && !u.admin_titular && u.id !== currentUser?.id && (
+                <button onClick={()=>definirAdmin(u, false)} disabled={cambiandoAdmin===u.id} style={{width:"100%",marginTop:8,padding:"7px",fontSize:"var(--fs-1)",background:"var(--superficie)",color:"var(--peligro)",border:"0.5px solid var(--peligro-borde)",borderRadius:6,cursor:"pointer",fontWeight:500,opacity:cambiandoAdmin===u.id?0.6:1}}>Quitar como administrador</button>
               )}
               <div style={{display:"flex",gap:6,marginTop:8}}>
                 {u.estado === "pendiente" && (<>
@@ -9017,7 +9454,9 @@ function MembreteEquipo({ equipo, onGuardado }) {
   );
 }
 
-function EquiposPanel({ equipos, setEquipos, invitacionesPendientes, setInvitacionesPendientes, currentUser, onCerrar }) {
+const personaInvitada = (i) => i?._persona || i?.perfiles || i?.invitado || {};
+
+function EquiposPanel({ equipos, setEquipos, invitacionesPendientes, setInvitacionesPendientes, currentUser, onCerrar, equipoPreferido, onPreferir }) {
   const [vista, setVista] = useState("lista");
   const [seleccionado, setSeleccionado] = useState(null);
   useBackClose(vista !== "lista", () => { setVista("lista"); setSeleccionado(null); });
@@ -9038,7 +9477,19 @@ function EquiposPanel({ equipos, setEquipos, invitacionesPendientes, setInvitaci
     const result = await listarMiembros(equipoId);
     if (result.ok) setMiembros(result.miembros);
     const invResult = await listarInvitacionesEquipo(equipoId);
-    if (invResult.ok) setInvitacionesEquipo(invResult.invitaciones);
+    if (!invResult.ok) return;
+    let invs = invResult.invitaciones || [];
+    setInvitacionesEquipo(invs);
+    // El invitado todavía no es del equipo, así que el dueño no puede leer su
+    // perfil y la fila llegaba sin nombre ni correo: salía "📨 ()". La función
+    // invitaciones_de_equipo se los entrega solo al dueño.
+    if (invs.some((i) => !personaInvitada(i).nombre && !personaInvitada(i).correo)) {
+      const { data } = await supabase.rpc("invitaciones_de_equipo", { p_equipo: equipoId });
+      if (data?.length) {
+        const m = new Map(data.map((x) => [x.id, x]));
+        setInvitacionesEquipo(invs.map((i) => (m.has(i.id) ? { ...i, _persona: m.get(i.id) } : i)));
+      }
+    }
   };
 
   const abrirDetalle = async (equipo) => {
@@ -9098,7 +9549,7 @@ function EquiposPanel({ equipos, setEquipos, invitacionesPendientes, setInvitaci
 
   // Cancelar una invitación que envié (si la persona nunca respondió)
   const cancelarInv = async (inv) => {
-    if (!(await uroConfirm(`¿Cancelar la invitación a ${inv.perfiles?.nombre || "este usuario"}?`))) return;
+    if (!(await uroConfirm(`¿Cancelar la invitación a ${personaInvitada(inv).nombre || personaInvitada(inv).correo || "este usuario"}?`))) return;
     const r = await cancelarInvitacion(inv.id);
     if (!r.ok) return uroToast("Error: " + r.error);
     await recargarMiembros(seleccionado.id);
@@ -9209,7 +9660,11 @@ function EquiposPanel({ equipos, setEquipos, invitacionesPendientes, setInvitaci
                 <div style={{fontSize:"var(--fs-0)",fontWeight:500,color:"var(--texto-ter)",marginBottom:4}}>Invitaciones pendientes</div>
                 {invitacionesEquipo.map(i => (
                   <div key={i.id} style={{display:"flex",alignItems:"center",gap:8,padding:"6px 10px",background:"var(--alerta-bg)",borderRadius:6,fontSize:"var(--fs-0)",color:"var(--alerta)",marginBottom:4}}>
-                    <span style={{flex:1,minWidth:0}}>📨 {i.perfiles?.nombre} ({i.perfiles?.correo})</span>
+                    <span style={{flex:1,minWidth:0,overflowWrap:"anywhere"}}>
+                      📨 <b>{personaInvitada(i).nombre || personaInvitada(i).correo || "Usuario sin identificar"}</b>
+                      {personaInvitada(i).nombre && personaInvitada(i).correo ? ` · ${personaInvitada(i).correo}` : ""}
+                      <span style={{display:"block",opacity:0.85}}>Enviada{(i.fecha_envio || i.created_at) ? ` el ${fmtFecha(i.fecha_envio || i.created_at)}` : ""}, aún no responde</span>
+                    </span>
                     <button onClick={()=>cancelarInv(i)} style={{flexShrink:0,background:"none",border:"none",color:"var(--peligro)",fontSize:"var(--fs-0)",fontWeight:700,cursor:"pointer",padding:"2px 4px"}}>Cancelar</button>
                   </div>
                 ))}
@@ -9271,8 +9726,9 @@ function EquiposPanel({ equipos, setEquipos, invitacionesPendientes, setInvitaci
           {equipos.map(eq => (
             <div key={eq.id} onClick={()=>abrirDetalle(eq)} style={{background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"12px 14px",cursor:"pointer"}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:4,gap:10}}>
-                <div style={{fontSize:"var(--fs-2)",fontWeight:500,color:"var(--texto)"}}>{eq.nombre}</div>
+                <div style={{flex:1,minWidth:0,fontSize:"var(--fs-2)",fontWeight:500,color:"var(--texto)"}}>{eq.nombre}</div>
                 {eq.dueno_id === currentUser.id && <span style={{fontSize:9,padding:"1px 6px",background:"var(--primario)",color:"var(--texto-inv)",borderRadius:4,fontWeight:500}}>DUEÑO</span>}
+                {onPreferir && <button onClick={(e)=>{ e.stopPropagation(); onPreferir(eq.id); }} aria-pressed={equipoPreferido===eq.id} title="Abrir siempre en este equipo" style={{flexShrink:0,background:"none",border:"none",padding:"0 2px",cursor:"pointer",fontSize:18,lineHeight:1,color:equipoPreferido===eq.id?"#eab308":"var(--texto-ter)"}}>{equipoPreferido===eq.id?"★":"☆"}</button>}
               </div>
               {eq.descripcion && <div style={{fontSize:"var(--fs-0)",color:"var(--texto-sec)",marginBottom:4}}>{eq.descripcion}</div>}
               <div style={{fontSize:"var(--fs-xs)",color:"var(--texto-ter)"}}>{eq.miembros_equipo?.length || 0} miembros</div>
@@ -9329,6 +9785,7 @@ function SelectorContexto({ contexto, setContexto, equipos, currentUser, onAbrir
 }
 
 function HospitalPanel({ pacientes, setPacientes, currentUser, tablaCirugias, setTablaCirugias, misServiciosLista, setMisServiciosLista, loadingPacientes, setLoadingPacientes, loadingCirugias, setLoadingCirugias, loadingPendientes, setLoadingPendientes, pendientes, setPendientes, equipos, setEquipos, invitacionesPendientes, setInvitacionesPendientes, users, subTab, setSubTab, contexto, setContexto, ingresoPrefill, setIngresoPrefill }) {
+  const usuarioClinico = useUsuarioClinico(currentUser);
   const [mostrarEquipos, setMostrarEquipos] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false); // herramientas de la sección (desde el submenú)
   const config = useConfig();
@@ -9363,19 +9820,19 @@ function HospitalPanel({ pacientes, setPacientes, currentUser, tablaCirugias, se
     );
   }
 
-  const soloLectura = currentUser?.rol === "interno"; // Interno: solo observa en Hospital
-  const esUrologo = currentUser?.rol === "urologo" || currentUser?.rol === "residente"; // Recetas: urólogos y residentes
+  const soloLectura = rolEfectivo(currentUser) === "interno"; // Interno: solo observa en Hospital
+  const esUrologo = ["urologo", "residente"].includes(rolEfectivo(currentUser)); // Recetas y certificados: urólogos y residentes
 
   return (
     <div style={{flex:1,display:"flex",flexDirection:"column",minHeight:0}}>
-      {subTab === "pacientes" && <PacientesPanel pacientes={pacientes} setPacientes={setPacientes} currentUser={currentUser} contexto={contexto} equipos={equipos} misServiciosLista={misServiciosLista} setMisServiciosLista={setMisServiciosLista} loadingPacientes={loadingPacientes} setLoadingPacientes={setLoadingPacientes} pendientes={pendientes} setPendientes={setPendientes} toolsOpen={toolsOpen} soloLectura={soloLectura} ingresoPrefill={ingresoPrefill} setIngresoPrefill={setIngresoPrefill}/>}
+      {subTab === "pacientes" && <PacientesPanel puedeCertificar={esUrologo} pacientes={pacientes} setPacientes={setPacientes} currentUser={currentUser} contexto={contexto} equipos={equipos} misServiciosLista={misServiciosLista} setMisServiciosLista={setMisServiciosLista} loadingPacientes={loadingPacientes} setLoadingPacientes={setLoadingPacientes} pendientes={pendientes} setPendientes={setPendientes} toolsOpen={toolsOpen} soloLectura={soloLectura} ingresoPrefill={ingresoPrefill} setIngresoPrefill={setIngresoPrefill}/>}
       {subTab === "tabla" && <TablaQuirurgicaPanel tablaCirugias={tablaCirugias} setTablaCirugias={setTablaCirugias} currentUser={currentUser} contexto={contexto} equipos={equipos} loadingCirugias={loadingCirugias} setLoadingCirugias={setLoadingCirugias} setPacientes={setPacientes} toolsOpen={toolsOpen} soloLectura={soloLectura}/>}
       {subTab === "notas" && <NotasPanel currentUser={currentUser} contexto={contexto} equipos={equipos}/>}
       {subTab === "prescripciones" && esUrologo && <PrescripcionesPanel currentUser={currentUser}/>}
-      {subTab === "interconsultas" && <InterconsultasPanel currentUser={currentUser} contexto={contexto}/>}
+      {subTab === "interconsultas" && <InterconsultasPanel currentUser={usuarioClinico} contexto={contexto}/>}
       {subTab === "ingresos" && <IngresosPanel currentUser={currentUser} contexto={contexto}/>}
       {subTab === "comites" && <ComitesPanel currentUser={currentUser} contexto={contexto}/>}
-      {subTab === "seguimiento" && <SeguimientoPanel currentUser={currentUser} contexto={contexto}/>}
+      {subTab === "seguimiento" && <SeguimientoPanel currentUser={usuarioClinico} contexto={contexto}/>}
     </div>
   );
 }
@@ -9922,13 +10379,26 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
   useEffect(() => {
     let vivo = true;
     (async () => {
-      if (vista === "ficha" && seleccionado?.ingreso_id) {
+      // La vista se llama "detalle": decía "ficha" y el ingreso vinculado nunca se mostraba.
+      if (vista === "detalle" && seleccionado?.ingreso_id) {
         const { data } = await supabase.from("ingresos").select("*").eq("id", seleccionado.ingreso_id).maybeSingle();
         if (vivo) setIngresoVinculado(data || null);
       } else if (vivo) setIngresoVinculado(null);
     })();
     return () => { vivo = false; };
   }, [vista, seleccionado?.id, seleccionado?.ingreso_id]);
+
+  // ¿El paciente de la cirugía abierta ya está hospitalizado?
+  const [hospitalizado, setHospitalizado] = useState(undefined); // undefined = buscando · null = no · objeto = sí
+  const [hospitalizando, setHospitalizando] = useState(false);
+  useEffect(() => {
+    if (vista !== "detalle" || !seleccionado?.id) return;
+    let vivo = true;
+    setHospitalizado(undefined);
+    buscarHospitalizado({ nombre: seleccionado.iniciales, ficha: seleccionado.ficha_clinica, rut: seleccionado.rut }, { contexto, userId: currentUser.id })
+      .then((p) => { if (vivo) setHospitalizado(p); });
+    return () => { vivo = false; };
+  }, [vista, seleccionado?.id, seleccionado?.rut, seleccionado?.ficha_clinica, seleccionado?.iniciales, contexto]);
 
   // #14: guarda un ingreso creado desde la cirugía y lo enlaza.
   const adjuntarIngresoACirugia = async (cir, f) => {
@@ -9940,8 +10410,13 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
     if (rc.ok) {
       setTablaCirugias(prev => prev.map(c => c.id === cir.id ? rc.cirugia : c));
       if (seleccionado?.id === cir.id) setSeleccionado(rc.cirugia);
-    }
+    } else uroToast("El ingreso quedó guardado en Ingresos, pero no se pudo vincular a la cirugía: " + rc.error);
     setIngresoVinculado(nuevo);
+    // Guardar el ingreso no hospitaliza, y eso no se veía en ninguna parte.
+    if (hospitalizado) return;
+    if (await uroConfirm(`Ingreso guardado y vinculado a la cirugía.\n\n${cir.iniciales} todavía no está hospitalizado. ¿Hospitalizarlo ahora?`)) {
+      await hospitalizarDesdeCirugia(rc.ok ? rc.cirugia : cir, { confirmar: false, ingreso: nuevo });
+    }
   };
 
   const esEquipo = contexto !== "personal";
@@ -9985,7 +10460,7 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
   const diasSemana = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(lunesSemana);
     d.setDate(d.getDate() + i);
-    return d.toISOString().slice(0, 10);
+    return isoLocalDe(d);
   });
 
   const cirugiasSemana = tablaCirugias.filter(c => {
@@ -10160,76 +10635,116 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
           });
         } catch {}
       }
-      if (!(await uroConfirm(`¿Crear a ${cirugia.iniciales} como paciente hospitalizado en la pestaña Pacientes?`))) return;
-      // #15: si la cirugía tiene un ingreso vinculado, su historia pasa a la ficha del paciente.
-      let ingresoLink = null;
-      if (cirugia.ingreso_id) {
-        try { const { data } = await supabase.from("ingresos").select("*").eq("id", cirugia.ingreso_id).maybeSingle(); ingresoLink = data || null; } catch {}
-      }
-      // RUT y ficha: si la cirugía no los trae (Excel sin esas columnas, foto
-      // borrosa), se rescatan de un ingreso o de un paciente previo con el
-      // mismo nombre / ficha / RUT. Antes el hospitalizado quedaba sin ellos.
-      let rutRescate = cirugia.rut || ingresoLink?.datos?.rut || null;
-      let fichaRescate = cirugia.ficha_clinica || ingresoLink?.ficha || ingresoLink?.datos?.ficha || null;
-      if ((!rutRescate || !fichaRescate) && cirugia.iniciales) {
-        try {
-          const nombre = String(cirugia.iniciales).trim();
-          if (!ingresoLink) {
-            const sc = (q) => esEquipo ? q.eq("equipo_id", contexto) : q.eq("user_id", currentUser.id).is("equipo_id", null);
-            const { data: ings } = await sc(supabase.from("ingresos").select("id, nombre, ficha, datos").order("updated_at", { ascending: false }).limit(200));
-            const ing = (ings || []).find((x) => ingresoMatcheaCirugia(x, cirugia));
-            if (ing) {
-              rutRescate = rutRescate || ing.datos?.rut || null;
-              fichaRescate = fichaRescate || ing.ficha || ing.datos?.ficha || null;
-            }
-          }
-          if (!rutRescate || !fichaRescate) {
-            const patron = nombre.replace(/[%_\\]/g, "\\$&");
-            const { data: pacs } = await supabase.from("pacientes").select("rut, ficha_clinica").ilike("iniciales", patron).limit(5);
-            const prev = (pacs || []).find((x) => x.rut || x.ficha_clinica);
-            if (prev) {
-              rutRescate = rutRescate || prev.rut || null;
-              fichaRescate = fichaRescate || prev.ficha_clinica || null;
-            }
-          }
-          // Lo rescatado se guarda también en la cirugía (sirve al logbook).
-          if ((rutRescate && !cirugia.rut) || (fichaRescate && !cirugia.ficha_clinica)) {
-            const patchCx = {};
-            if (rutRescate && !cirugia.rut) patchCx.rut = formatearRut(rutRescate);
-            if (fichaRescate && !cirugia.ficha_clinica) patchCx.ficha_clinica = String(fichaRescate).slice(0, 30);
-            const rc = await actualizarCirugia(cirugia.id, patchCx);
-            if (rc.ok) {
-              setTablaCirugias(prev => prev.map(c => c.id === cirugia.id ? rc.cirugia : c));
-              if (seleccionado?.id === cirugia.id) setSeleccionado(rc.cirugia);
-            }
-          }
-        } catch (e) { logDiag(`tabla: no se pudo rescatar RUT/ficha → ${e?.message || e}`); }
-      }
-      const datosPaciente = {
-        medico_id: currentUser.id,
-        equipo_id: esEquipo ? contexto : null,
-        iniciales: (cirugia.iniciales || "").toUpperCase(),
-        edad: cirugia.edad || (ingresoLink?.datos?.edad ? parseInt(ingresoLink.datos.edad) : null),
-        sexo: ingresoLink?.datos?.sexo || "M", // editable después en la ficha
-        cama: "",
-        servicio: "Urología",
-        ficha_clinica: fichaRescate ? String(fichaRescate).slice(0, 30) : null,
-        rut: rutRescate ? formatearRut(rutRescate) : null,
-        diagnostico: `Post-operado: ${cirugia.procedimiento}${cirugia.lateralidad ? ` (${cirugia.lateralidad})` : ""}`,
-        historia: ingresoLink?.datos?.historia_compuesta || null,
-        plan_manejo: null,
-        fecha_ingreso: cirugia.fecha || hoyLocalISO(),
-        estado: "activo",
-        operado: true,
-        cirugias_realizadas: [{ fecha: cirugia.fecha || hoyLocalISO(), nombre: cirugia.procedimiento }],
-      };
-      const rp = await crearPaciente(datosPaciente);
-      if (!rp.ok) return uroToast("Cirugía completada, pero no se pudo crear el paciente: " + rp.error);
-      if (setPacientes) setPacientes(prev => [rp.paciente, ...prev]);
-      // El ingreso queda ligado al paciente y desaparece de la lista de Ingresos (para ahorrar espacio).
-      if (ingresoLink) { try { await supabase.from("ingresos").update({ paciente_id: rp.paciente.id }).eq("id", ingresoLink.id); } catch {} }
-      uroToast(`✓ ${cirugia.iniciales} creado como paciente hospitalizado${ingresoLink ? " con su historia de ingreso" : ""}. Edítalo en Pacientes para asignar cama y encargados.`);
+      await hospitalizarDesdeCirugia(result.cirugia);
     }
+  };
+
+  // Deja hospitalizado al paciente de una cirugía. La usan "completada", el
+  // botón del detalle y el ingreso adjunto. Antes solo se ofrecía al completar:
+  // si se decía que no, o fallaba, no había otra forma de hacerlo.
+  const hospitalizarDesdeCirugia = async (cirugia, { confirmar = true, ingreso = null } = {}) => {
+    if (hospitalizando) return;
+    setHospitalizando(true);
+    try { await _hospitalizar(cirugia, confirmar, ingreso); }
+    finally { setHospitalizando(false); }
+  };
+  const _hospitalizar = async (cirugia, confirmar, ingreso) => {
+    const operado = cirugia.estado === "completada";
+    const procedimiento = `${cirugia.procedimiento}${cirugia.lateralidad ? ` (${cirugia.lateralidad})` : ""}`;
+    // Si ya está en sala, se anota la cirugía en su ficha en vez de duplicarlo.
+    const ya = await buscarHospitalizado({ nombre: cirugia.iniciales, ficha: cirugia.ficha_clinica, rut: cirugia.rut }, { contexto, userId: currentUser.id });
+    if (ya) {
+      setHospitalizado(ya);
+      const previas = Array.isArray(ya.cirugias_realizadas) ? ya.cirugias_realizadas : [];
+      const fecha = cirugia.fecha || hoyLocalISO();
+      const anotada = previas.some((c) => c.fecha === fecha && _normTxt(c.nombre) === _normTxt(cirugia.procedimiento));
+      if (!operado || anotada) return uroToast(`${ya.iniciales} ya está hospitalizado (${unirPartes(camaTxt(ya), ya.servicio)}).`);
+      if (!(await uroConfirm(`${ya.iniciales}${ya.edad ? ` (${ya.edad} años)` : ""} ya está hospitalizado en ${unirPartes(ya.servicio, camaTxt(ya, "sin cama"))}.\n\n¿Registrar esta cirugía en su ficha?`))) {
+        if (!(await uroConfirm(`¿Es otra persona con el mismo nombre?\n\nSi aceptas, se crea un paciente hospitalizado nuevo.`))) return;
+        confirmar = false;
+      } else {
+        const r = await actualizarPaciente(ya.id, { operado: true, cirugias_realizadas: [...previas, { fecha, nombre: cirugia.procedimiento }] });
+        if (!r.ok) return uroToast("No se pudo actualizar la ficha: " + r.error);
+        setHospitalizado(r.paciente);
+        if (setPacientes) setPacientes(prev => prev.map(p => p.id === r.paciente.id ? r.paciente : p));
+        return uroToast(`✓ Cirugía registrada en la ficha de ${ya.iniciales}.`);
+      }
+    }
+    if (confirmar && !(await uroConfirm(`¿Dejar a ${cirugia.iniciales} como paciente hospitalizado en Servicio → Pacientes?`))) return;
+    // #15: si la cirugía tiene un ingreso vinculado, su historia pasa a la ficha del paciente.
+    let ingresoLink = ingreso;
+    if (!ingresoLink && cirugia.ingreso_id) {
+      try { const { data } = await supabase.from("ingresos").select("*").eq("id", cirugia.ingreso_id).maybeSingle(); ingresoLink = data || null; } catch {}
+    }
+    // RUT y ficha: si la cirugía no los trae (Excel sin esas columnas, foto
+    // borrosa), se rescatan de un ingreso o de un paciente previo con el
+    // mismo nombre / ficha / RUT. Antes el hospitalizado quedaba sin ellos.
+    let rutRescate = cirugia.rut || ingresoLink?.datos?.rut || null;
+    let fichaRescate = cirugia.ficha_clinica || ingresoLink?.ficha || ingresoLink?.datos?.ficha || null;
+    if ((!rutRescate || !fichaRescate) && cirugia.iniciales) {
+      try {
+        const nombre = String(cirugia.iniciales).trim();
+        if (!ingresoLink) {
+          const sc = (q) => esEquipo ? q.eq("equipo_id", contexto) : q.eq("user_id", currentUser.id).is("equipo_id", null);
+          const { data: ings } = await sc(supabase.from("ingresos").select("id, nombre, ficha, datos").order("updated_at", { ascending: false }).limit(200));
+          const ing = (ings || []).find((x) => ingresoMatcheaCirugia(x, cirugia));
+          if (ing) {
+            rutRescate = rutRescate || ing.datos?.rut || null;
+            fichaRescate = fichaRescate || ing.ficha || ing.datos?.ficha || null;
+          }
+        }
+        if ((!rutRescate || !fichaRescate) && _nombreIdentifica(nombre)) {
+          const patron = nombre.replace(/[%_\\]/g, "\\$&");
+          const { data: pacs } = await supabase.from("pacientes").select("rut, ficha_clinica").ilike("iniciales", patron).limit(5);
+          const prev = (pacs || []).find((x) => x.rut || x.ficha_clinica);
+          // Homónimos con RUT distinto: mejor en blanco que el de otra persona.
+          const ruts = new Set((pacs || []).map((x) => _normRut(x.rut)).filter(Boolean));
+          if (prev && ruts.size <= 1) {
+            rutRescate = rutRescate || prev.rut || null;
+            fichaRescate = fichaRescate || prev.ficha_clinica || null;
+          }
+        }
+        // Lo rescatado se guarda también en la cirugía (sirve al logbook).
+        if ((rutRescate && !cirugia.rut) || (fichaRescate && !cirugia.ficha_clinica)) {
+          const patchCx = {};
+          if (rutRescate && !cirugia.rut) patchCx.rut = formatearRut(rutRescate);
+          if (fichaRescate && !cirugia.ficha_clinica) patchCx.ficha_clinica = String(fichaRescate).slice(0, 30);
+          const rc = await actualizarCirugia(cirugia.id, patchCx);
+          if (rc.ok) {
+            setTablaCirugias(prev => prev.map(c => c.id === cirugia.id ? rc.cirugia : c));
+            if (seleccionado?.id === cirugia.id) setSeleccionado(rc.cirugia);
+          }
+        }
+      } catch (e) { logDiag(`tabla: no se pudo rescatar RUT/ficha → ${e?.message || e}`); }
+    }
+    const datosPaciente = {
+      medico_id: currentUser.id,
+      equipo_id: esEquipo ? contexto : null,
+      iniciales: (cirugia.iniciales || "").toUpperCase(),
+      edad: cirugia.edad || (ingresoLink?.datos?.edad ? parseInt(ingresoLink.datos.edad) : null),
+      sexo: ingresoLink?.datos?.sexo || "M", // editable después en la ficha
+      cama: "",
+      servicio: "Urología",
+      ficha_clinica: fichaRescate ? String(fichaRescate).slice(0, 30) : null,
+      rut: rutRescate ? formatearRut(rutRescate) : null,
+      diagnostico: operado ? `Post-operado: ${procedimiento}` : (ingresoLink?.datos?.hipotesis || `Ingresa para ${procedimiento}`),
+      historia: ingresoLink?.datos?.historia_compuesta || null,
+      plan_manejo: null,
+      // Sin operar todavía, la fecha de la cirugía puede ser futura: ingresa hoy.
+      fecha_ingreso: ingresoLink?.datos?.fingreso || (operado ? cirugia.fecha : null) || hoyLocalISO(),
+      estado: "activo",
+      operado,
+      cirugias_realizadas: operado ? [{ fecha: cirugia.fecha || hoyLocalISO(), nombre: cirugia.procedimiento }] : [],
+    };
+    let rp;
+    try { rp = await crearPaciente(datosPaciente); } catch (e) { rp = { ok: false, error: e?.message || "sin conexión" }; }
+    if (!rp.ok) return uroToast(`⚠️ ${cirugia.iniciales} NO quedó hospitalizado: ${rp.error}. Puedes reintentar con «Hospitalizar» en el detalle de la cirugía.`);
+    await anotarPacienteEnCopia(currentUser.id, contexto, rp.paciente);
+    setHospitalizado(rp.paciente);
+    if (setPacientes) setPacientes(prev => [rp.paciente, ...prev]);
+    // El ingreso queda ligado al paciente y desaparece de la lista de Ingresos (para ahorrar espacio).
+    if (ingresoLink) { try { await supabase.from("ingresos").update({ paciente_id: rp.paciente.id }).eq("id", ingresoLink.id); } catch {} }
+    uroToast(`✓ ${cirugia.iniciales} quedó hospitalizado${ingresoLink ? " con su historia de ingreso" : ""}, en Servicio → Pacientes → Urología. Falta asignarle cama y encargado.`);
   };
 
   const asignarPrimerAyudante = async (cirugia, nombre) => {
@@ -10709,6 +11224,11 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
               <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",marginTop:6}}>Al completar la cirugía, esta historia pasa a la ficha del paciente hospitalizado.</div>
             </div>
           )}
+          {hospitalizado ? (
+            <div style={{marginBottom:10,padding:"9px 12px",background:"var(--exito-bg)",border:"0.5px solid var(--exito)",borderRadius:8,fontSize:"var(--fs-1)",color:"var(--exito)",fontWeight:600}}>🏥 Hospitalizado · {unirPartes(hospitalizado.servicio, camaTxt(hospitalizado, "sin cama asignada"))}</div>
+          ) : (hospitalizado === null && !soloLectura && !["suspendida","cancelada"].includes(seleccionado.estado) && (
+            <button onClick={()=>hospitalizarDesdeCirugia(seleccionado)} disabled={hospitalizando} style={{marginBottom:10,width:"100%",padding:"10px",fontSize:"var(--fs-1)",background:seleccionado.estado==="completada"?"var(--exito)":"var(--superficie)",color:seleccionado.estado==="completada"?"#fff":"var(--exito)",border:"0.5px solid var(--exito)",borderRadius:8,cursor:"pointer",fontWeight:700,opacity:hospitalizando?0.6:1}}>{hospitalizando ? "Guardando…" : "🏥 Hospitalizar a este paciente"}</button>
+          ))}
           {/* Puente al logbook personal: evita escribir la misma cirugía dos veces */}
           {seleccionado.estado === "completada" && (
             <button
@@ -10731,8 +11251,17 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
           {ingresoModalCirugia && (
             <IngresoModal
               currentUser={currentUser} contexto={contexto} carpetas={[]}
-              ingresoExistente={{ datos: { nombre: seleccionado.iniciales || "", ficha: seleccionado.ficha_clinica || "", rut: seleccionado.rut || "", edad: seleccionado.edad ? String(seleccionado.edad) : "" } }}
+              ingresoExistente={{ datos: { nombre: seleccionado.iniciales || "", ficha: seleccionado.ficha_clinica || "", rut: seleccionado.rut || "", edad: seleccionado.edad ? String(seleccionado.edad) : "", plan: `${seleccionado.procedimiento || ""}${seleccionado.lateralidad ? ` ${seleccionado.lateralidad}` : ""}` } }}
               onGuardarIngreso={async (f) => { await adjuntarIngresoACirugia(seleccionado, f); }}
+              onCreado={async (p) => {
+                let pac = p;
+                if (seleccionado.estado === "completada") {
+                  const r = await actualizarPaciente(p.id, { operado: true, cirugias_realizadas: [{ fecha: seleccionado.fecha || hoyLocalISO(), nombre: seleccionado.procedimiento }] });
+                  if (r.ok) pac = r.paciente;
+                }
+                setHospitalizado(pac);
+                if (setPacientes) setPacientes(prev => [pac, ...prev.filter(x => x.id !== pac.id)]);
+              }}
               onClose={()=>setIngresoModalCirugia(false)}
             />
           )}
@@ -11237,6 +11766,50 @@ CSV + MAT · Kinesioterapia motora/ventilatoria
 Pabellón el día ____ en horario ____`;
 
 // ── #15: emparejar un ingreso con una cirugía de la tabla quirúrgica ──
+// ─── Servicios que no usan cama ───────────────────────────────────
+// En Urgencias el paciente no tiene cama asignada: el campo era obligatorio y
+// obligaba a inventar un valor ("-", "0", "URG") que después salía en la
+// tarjeta, los PDF y las notificaciones.
+function servicioSinCama(servicio) {
+  return /\burgencias?\b/.test(String(servicio || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
+}
+// Texto "Cama 12" para mostrar; vacío si el servicio no usa camas.
+function camaTxt(p, sinDato = "Cama —") {
+  if (servicioSinCama(p?.servicio)) return "";
+  return p?.cama ? `Cama ${p.cama}` : sinDato;
+}
+// Para avisos: " (cama 12)" o nada.
+function camaNota(p) { const c = camaTxt(p, ""); return c ? ` (${c.toLowerCase()})` : ""; }
+// Une partes no vacías: "Cama 12 · Urología" / "Urgencias".
+const unirPartes = (...xs) => xs.filter(Boolean).join(" · ");
+
+// Agrega un paciente recién creado a la copia local de la lista: el panel de
+// Pacientes pinta primero esa copia, y sin esto el nuevo no aparecía hasta
+// que respondía la red.
+async function anotarPacienteEnCopia(userId, contexto, paciente) {
+  try {
+    const k = `pacientes:${userId}:${contexto}`;
+    const c = await leerSnapshot(k);
+    if (Array.isArray(c) && !c.some((p) => p.id === paciente.id)) await guardarSnapshot(k, [paciente, ...c]);
+  } catch {}
+}
+// Busca entre los hospitalizados del contexto a la misma persona (RUT, ficha o
+// nombre). Evita crear dos veces a quien ya está en sala.
+async function buscarHospitalizado(persona, { contexto, userId }) {
+  try {
+    let q = supabase.from("pacientes").select("*").eq("estado", "activo");
+    q = contexto !== "personal" ? q.eq("equipo_id", contexto) : q.eq("medico_id", userId).is("equipo_id", null);
+    const { data, error } = await q;
+    if (error) return null;
+    const rut = _normRut(persona.rut);
+    return (data || []).find((p) => {
+      const r = _normRut(p.rut);
+      if (rut && r) return rut === r; // con ambos RUT, manda el RUT
+      return ingresoMatcheaCirugia({ nombre: p.iniciales, ficha: p.ficha_clinica, datos: { rut: p.rut } }, { iniciales: persona.nombre, ficha_clinica: persona.ficha, rut: persona.rut });
+    }) || null;
+  } catch { return null; }
+}
+
 function _normTxt(s) { return (s ?? "").toString().trim().toLowerCase(); }
 function _normRut(s) { return (s ?? "").toString().replace(/[.\-\s]/g, "").toUpperCase(); }
 function ingresoMatcheaCirugia(ing, cir) {
@@ -11246,10 +11819,15 @@ function ingresoMatcheaCirugia(ing, cir) {
   const cNombre = _normTxt(cir?.iniciales);
   const cFicha  = _normTxt(cir?.ficha_clinica);
   const cRut    = _normRut(cir?.rut);
+  // Con ambos RUT, deciden ellos: dos personas pueden llamarse igual.
+  if (iRut && cRut) return iRut === cRut;
   if (iFicha && cFicha && iFicha === cFicha) return true;
-  if (iRut && cRut && iRut === cRut) return true;
-  if (iNombre && cNombre && iNombre === cNombre) return true;
-  return false;
+  return !!iNombre && iNombre === cNombre && _nombreIdentifica(iNombre);
+}
+// Las iniciales ("JPM") no identifican a nadie: con ellas se podía traspasar a
+// un paciente la historia, la ficha o el RUT de otro.
+function _nombreIdentifica(n) {
+  return String(n || "").trim().split(/\s+/).filter((w) => w.replace(/[^\p{L}]/gu, "").length >= 2).length >= 2;
 }
 
 // ─── Selector de carpeta en cascada: Año → Mes → Semana ───
@@ -11305,7 +11883,7 @@ function TextareaAuto({ value, onChange, style, minRows = 2 }) {
   return <textarea ref={ref} rows={minRows} value={value} onChange={onChange} onInput={ajustar} style={{ ...style, resize: "vertical", overflow: "hidden" }} />;
 }
 
-function IngresoModal({ currentUser, contexto, onCreado, onClose, ingresoExistente, carpetas = [], onGuardarIngreso }) {
+function IngresoModal({ currentUser, contexto, onCreado, onClose, ingresoExistente, carpetas = [], onGuardarIngreso, onAdjuntarAFicha }) {
   // Cerrar solo si el clic NACIÓ en el fondo: al seleccionar texto con el mouse
   // y soltar fuera del formulario, el click cae en el fondo y cerraba el ingreso.
   const abajoEnIngresoFondo = useRef(false);
@@ -11440,6 +12018,8 @@ function IngresoModal({ currentUser, contexto, onCreado, onClose, ingresoExisten
   const agregarAHospitalizados = async () => {
     if (!f.nombre.trim()) { setMsg("⚠️ Ingresa el nombre del paciente."); return; }
     setGuardando(true); setMsg("");
+    const ya = await buscarHospitalizado({ nombre: f.nombre, ficha: f.ficha, rut: f.rut }, { contexto, userId: currentUser.id });
+    if (ya && !(await uroConfirm(`${ya.iniciales} ya está hospitalizado (${unirPartes(camaTxt(ya), ya.servicio)}).\n\n¿Crear otro paciente de todas formas?`))) { setGuardando(false); return; }
     const datos = {
       medico_id: currentUser.id,
       equipo_id: contexto !== "personal" ? contexto : null,
@@ -11450,16 +12030,23 @@ function IngresoModal({ currentUser, contexto, onCreado, onClose, ingresoExisten
       sexo: f.sexo || null,
       cama: "",
       servicio: "Urología",
-      diagnostico: f.hipotesis.trim() || null,
+      // La columna es obligatoria: con la hipótesis en blanco la base rechazaba
+      // el registro y el paciente no quedaba hospitalizado.
+      diagnostico: f.hipotesis.trim() || (f.plan.trim() ? `Ingresa para ${f.plan.trim()}` : "Por definir"),
       historia: historiaTexto(),
       plan_manejo: f.indicaciones.trim() || null,
       fecha_ingreso: f.fingreso,
       estado: "activo",
     };
-    const r = await crearPaciente(datos);
+    let r;
+    try { r = await crearPaciente(datos); } catch (e) { r = { ok: false, error: e?.message || "sin conexión" }; }
     setGuardando(false);
-    if (r.ok) { onCreado?.(r.paciente); onClose(); }
-    else setMsg("⚠️ No se pudo crear el paciente: " + r.error);
+    if (!r.ok) { setMsg("⚠️ El paciente NO quedó hospitalizado: " + r.error); return; }
+    await anotarPacienteEnCopia(currentUser.id, contexto, r.paciente);
+    limpiarBorradorIngreso();
+    uroToast(`✓ ${r.paciente.iniciales} quedó hospitalizado en Servicio → Pacientes${contexto === "personal" ? " (tu lista personal)" : ""}.`);
+    onCreado?.(r.paciente);
+    onClose();
   };
 
   const generarConsentimientoPDF = async () => {
@@ -11821,8 +12408,17 @@ function IngresoModal({ currentUser, contexto, onCreado, onClose, ingresoExisten
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>{campo("Genitales", "genitales")}{campo("T. rectal", "rectal")}</div>
         {campo("Hipótesis diagnóstica", "hipotesis", true)}
         <div><label style={lbl}>Indicaciones</label><textarea rows={11} value={f.indicaciones} onChange={e => set("indicaciones", e.target.value)} style={{ ...inp, resize: "vertical", minHeight: 210, fontFamily: "inherit", lineHeight: 1.5 }} /></div>
-        <button type="button" onClick={async () => { if (!(await uroConfirm("¿Borrar TODOS los campos del ingreso y partir de cero?"))) return; setF({ ...DEFAULTS, fingreso: new Date().toISOString().slice(0, 10) }); setCarpeta(""); setMsg(""); }} style={{ width: "100%", padding: "9px 12px", fontSize: "var(--fs-1)", fontWeight: 700, background: "var(--superficie)", color: "var(--peligro)", border: "1px solid var(--peligro)", borderRadius: 8, cursor: "pointer", margin: "2px 0 8px" }}>🧹 Limpiar todos los campos</button>
+        <button type="button" onClick={async () => { if (!(await uroConfirm("¿Borrar TODOS los campos del ingreso y partir de cero?"))) return; setF({ ...DEFAULTS, fingreso: hoyLocalISO() }); setCarpeta(""); setMsg(""); }} style={{ width: "100%", padding: "9px 12px", fontSize: "var(--fs-1)", fontWeight: 700, background: "var(--superficie)", color: "var(--peligro)", border: "1px solid var(--peligro)", borderRadius: 8, cursor: "pointer", margin: "2px 0 8px" }}>🧹 Limpiar todos los campos</button>
         {msg && <div style={{ ...estiloMsg(msg.startsWith("✓")), margin: "4px 0 8px" }}>{msg}</div>}
+        {onAdjuntarAFicha && (
+          <button onClick={async () => {
+            setGuardando(true); setMsg("");
+            const r = await onAdjuntarAFicha(historiaTexto(), f);
+            setGuardando(false);
+            if (!r?.ok) { setMsg("⚠️ No se guardó en la ficha: " + (r?.error || "")); return; }
+            registrarEvento("ingreso_guardado"); limpiarBorradorIngreso(); onClose();
+          }} disabled={guardando} style={{ width: "100%", padding: "12px", fontSize: "var(--fs-2)", fontWeight: 700, background: "var(--exito)", color: "#fff", border: "none", borderRadius: 8, cursor: guardando ? "default" : "pointer", opacity: guardando ? 0.6 : 1, marginBottom: 8 }}>💾 Guardar en la ficha del paciente</button>
+        )}
         {onGuardarIngreso && (
           <div style={{ marginBottom: 8 }}>
             <label style={lbl}>Carpeta</label>
@@ -11833,7 +12429,7 @@ function IngresoModal({ currentUser, contexto, onCreado, onClose, ingresoExisten
         <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
           <button onClick={generarPDF} style={{ flex: 1, padding: 11, fontSize: "var(--fs-2)", fontWeight: 600, background: "var(--superficie)", color: "var(--primario)", border: "0.5px solid var(--borde)", borderRadius: 8, cursor: "pointer" }}>📄 Ingreso</button>
           <button onClick={() => setAnexosAbierto(v => !v)} style={{ flex: 1, padding: 11, fontSize: "var(--fs-2)", fontWeight: 600, background: anexosAbierto ? "var(--primario)" : "var(--superficie)", color: anexosAbierto ? "var(--texto-inv)" : "var(--primario)", border: "0.5px solid var(--borde)", borderRadius: 8, cursor: "pointer" }}>📎 Anexos {anexosAbierto ? "−" : "+"}</button>
-          <button onClick={agregarAHospitalizados} disabled={guardando} style={{ flex: 1.2, padding: 11, fontSize: "var(--fs-2)", fontWeight: 600, background: "var(--primario)", color: "var(--texto-inv)", border: "none", borderRadius: 8, cursor: guardando ? "default" : "pointer", opacity: guardando ? 0.6 : 1 }}>{guardando ? "…" : "➕ Hospitalizar"}</button>
+          {!onAdjuntarAFicha && <button onClick={agregarAHospitalizados} disabled={guardando} style={{ flex: 1.2, padding: 11, fontSize: "var(--fs-2)", fontWeight: 600, background: "var(--primario)", color: "var(--texto-inv)", border: "none", borderRadius: 8, cursor: guardando ? "default" : "pointer", opacity: guardando ? 0.6 : 1 }}>{guardando ? "…" : "➕ Hospitalizar"}</button>}
         </div>
         {anexosAbierto && (
           <div style={{ marginTop: 12, background: "var(--fondo-suave)", borderRadius: 10, padding: 12 }}>
@@ -12555,7 +13151,7 @@ function OrdenTransfusionModal({ paciente, currentUser, examenes, onClose }) {
           <button onClick={onClose} style={{ background: "none", border: "none", fontSize: 18, cursor: "pointer", color: "var(--texto-ter)", lineHeight: 1 }}>✕</button>
         </div>
         <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginBottom: 12, background: "var(--fondo-suave)", padding: "8px 10px", borderRadius: 7 }}>
-          {paciente.iniciales} · {paciente.edad} años · {paciente.sexo} · Cama {paciente.cama || "—"} · {paciente.servicio}
+          {paciente.iniciales} · {paciente.edad} años · {unirPartes(paciente.sexo, camaTxt(paciente), paciente.servicio)}
         </div>
 
         <label style={lbl}>Hospital / establecimiento</label>
@@ -13059,7 +13655,7 @@ function AmbitoPacienteModal({ paciente, contexto, equipos = [], currentUser, on
       <div onClick={(e) => e.stopPropagation()} style={{ background: "var(--fondo)", borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: "16px 16px 24px", width: "100%", maxWidth: 480, maxHeight: "86dvh", overflowY: "auto" }}>
         <div style={{ width: 36, height: 4, background: "var(--borde)", borderRadius: 2, margin: "0 auto 12px" }} />
         <div style={{ fontSize: "var(--fs-2)", fontWeight: 700, color: "var(--texto)" }}>{paciente.iniciales}</div>
-        <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-ter)", marginBottom: 14 }}>Cama {paciente.cama || "—"} · {paciente.servicio}</div>
+        <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-ter)", marginBottom: 14 }}>{unirPartes(camaTxt(paciente), paciente.servicio)}</div>
 
         {enEquipo ? (
           <>
@@ -13128,7 +13724,7 @@ function AmbitoPacienteModal({ paciente, contexto, equipos = [], currentUser, on
   );
 }
 
-function PacientesPanel({ pacientes, setPacientes, currentUser, contexto, equipos, misServiciosLista, setMisServiciosLista, loadingPacientes, setLoadingPacientes, toolsOpen, soloLectura, ingresoPrefill, setIngresoPrefill }) {
+function PacientesPanel({ puedeCertificar = false, pacientes, setPacientes, currentUser, contexto, equipos, misServiciosLista, setMisServiciosLista, loadingPacientes, setLoadingPacientes, toolsOpen, soloLectura, ingresoPrefill, setIngresoPrefill }) {
   const [vista, setVista] = useState("lista");
   const [seleccionado, setSeleccionado] = useState(null);
   useBackClose(vista !== "lista", () => { setVista("lista"); setSeleccionado(null); });
@@ -13256,11 +13852,13 @@ const [formCirugia, setFormCirugia] = useState(null); // {fecha, nombre} cuando 
   const [serviciosMenuOpen, setServiciosMenuOpen] = useState(false); // submenú desplegable del botón "Servicios ▾"
   const servBtnRef = useRef(null); // posición real del botón, para que el menú (position:fixed) no se recorte
   const [verCargaMedicos, setVerCargaMedicos] = useState(false); // resumen de pacientes por médico
+  const [hojaEtiqueta, setHojaEtiqueta] = useState(null); // "mia" | "orden"
+  const verEtiquetas = useEtiquetas(); // cambia cuando alguien elige nombre/color o se reordena la lista
   // Nombre de un miembro del equipo a partir de su user_id
   const nombreMiembroPac = (id) => {
-    if (id === currentUser.id) return currentUser.nombre + " (tú)";
+    if (id === currentUser.id) return nombreEtiqueta(id, currentUser.nombre) + " (tú)";
     const m = miembrosEquipo.find(x => x.perfiles?.id === id || x.user_id === id);
-    return m?.perfiles?.nombre || m?.nombre || "Miembro";
+    return nombreEtiqueta(id, m?.perfiles?.nombre || m?.nombre || "Miembro");
   };
 
   // Servicios
@@ -13403,6 +14001,12 @@ const cargarMiembrosEquipo = async () => {
     cargarPacientes();
     cargarServiciosEquipo();
     cargarMiembrosEquipo();
+    cargarEtiquetas(contexto, equipos);
+  }, [contexto, equipos]);
+  useEffect(() => {
+    const h = () => cargarEtiquetas(contexto, equipos);
+    window.addEventListener("uro-etiquetas-recargar", h);
+    return () => window.removeEventListener("uro-etiquetas-recargar", h);
   }, [contexto, equipos]);
 
   // Lista de servicios del contexto actual (objetos {id, nombre, orden})
@@ -13435,10 +14039,13 @@ const cargarMiembrosEquipo = async () => {
       case "alta":      if (p.estado !== "alta") return false; break;
       case "operado":   if (p.estado !== "activo" || !p.operado) return false; break;
       case "sin_operar":if (p.estado !== "activo" || p.operado) return false; break;
+      case "sin_asignar":if (p.estado !== "activo" || (Array.isArray(p.encargados) && p.encargados.length)) return false; break;
       default: break;
     }
     return true;
   });
+
+  useEffect(() => { if (!esEquipo && filtroEstado === "sin_asignar") setFiltroEstado("activo"); }, [esEquipo, filtroEstado]);
 
   // Pacientes dados de alta: listado simple ordenado por fecha de alta (más reciente primero)
   const altasFiltradas = useMemo(() => {
@@ -13459,6 +14066,7 @@ const cargarMiembrosEquipo = async () => {
     ["alta", "Dados de alta"],
     ["operado", "Operados"],
     ["sin_operar", "Sin operar"],
+    ...(esEquipo ? [["sin_asignar", "Sin asignar"]] : []),
   ];
   const ETIQUETA_ESTADO = Object.fromEntries(ESTADOS_PACIENTE.map(([v,l])=>[v,l]));
 
@@ -13473,7 +14081,12 @@ const cargarMiembrosEquipo = async () => {
     return Array.from(conteo.entries())
       .map(([id,n]) => ({ id, nombre: nombreMiembroPac(id), n }))
       .sort((a,b) => b.n - a.n);
-  }, [pacientes, miembrosEquipo]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pacientes, miembrosEquipo, verEtiquetas]);
+  // Pacientes activos del equipo que todavía no tienen a nadie a cargo
+  const sinAsignar = useMemo(() => (
+    esEquipo ? pacientes.filter(p => p.estado === "activo" && !(Array.isArray(p.encargados) && p.encargados.length)) : []
+  ), [pacientes, esEquipo]);
 
   // Estilo de cada ítem del menú desplegable
   const itemMenu = (activo) => ({
@@ -13647,6 +14260,7 @@ const cargarMiembrosEquipo = async () => {
   const [ambitoPaciente, setAmbitoPaciente] = useState(null);     // {paciente} transferir / restringir
   const [txPacienteMenu, setTxPacienteMenu] = useState(null);     // Transfusión desde el menú
   const [ingresoPacienteMenu, setIngresoPacienteMenu] = useState(null); // Adjuntar ingreso desde el menú
+  const [certPaciente, setCertPaciente] = useState(null);         // Certificado desde el menú
   const [autoEditId, setAutoEditId] = useState(null);
   const eliminarPacienteDirecto = async (p) => {
     if (!(await uroConfirm(`¿Eliminar a ${p.iniciales}? Esta acción no se puede deshacer.`))) return;
@@ -13702,10 +14316,12 @@ const cargarMiembrosEquipo = async () => {
     const pac = moverPaciente;
     setMoverPaciente(null);
     if (!pac || !nuevoServicio || nuevoServicio === pac.servicio) return;
-    const r = await actualizarPaciente(pac.id, { servicio: nuevoServicio });
+    const sinCama = servicioSinCama(nuevoServicio);
+    const cambios = sinCama ? { servicio: nuevoServicio, cama: "" } : { servicio: nuevoServicio };
+    const r = await actualizarPaciente(pac.id, cambios);
     if (r.ok) {
-      setPacientes(prev => prev.map(x => x.id === pac.id ? { ...x, servicio: nuevoServicio } : x));
-      setCamaInput(""); setMoverInfo({ pacienteId: pac.id, iniciales: pac.iniciales, servicio: nuevoServicio, prevServicio: pac.servicio, prevCama: pac.cama });
+      setPacientes(prev => prev.map(x => x.id === pac.id ? { ...x, ...cambios } : x));
+      setCamaInput(""); setMoverInfo({ pacienteId: pac.id, iniciales: pac.iniciales, servicio: nuevoServicio, prevServicio: pac.servicio, prevCama: pac.cama, sinCama });
       resortCamasServicio(nuevoServicio);
     }
     else uroToast("No se pudo mover el paciente: " + r.error);
@@ -13777,10 +14393,11 @@ const cargarMiembrosEquipo = async () => {
       let idx = col.indexOf(over.id); if (idx < 0) idx = col.length;
       col.splice(idx, 0, dp.id);
       const ord = {}; col.forEach((id, i) => { ord[id] = i; });
-      setPacientes(prev => prev.map(x => x.id === dp.id ? { ...x, servicio: destServ, orden: ord[x.id] } : (ord[x.id] !== undefined ? { ...x, orden: ord[x.id] } : x)));
-      await Promise.all(col.map((id, i) => actualizarPaciente(id, id === dp.id ? { servicio: destServ, orden: i } : { orden: i })));
+      const cambioServ = destServ !== dp.servicio && servicioSinCama(destServ) ? { servicio: destServ, cama: "" } : { servicio: destServ };
+      setPacientes(prev => prev.map(x => x.id === dp.id ? { ...x, ...cambioServ, orden: ord[x.id] } : (ord[x.id] !== undefined ? { ...x, orden: ord[x.id] } : x)));
+      await Promise.all(col.map((id, i) => actualizarPaciente(id, id === dp.id ? { ...cambioServ, orden: i } : { orden: i })));
       // Al cambiar de servicio: hoja para ajustar cama o deshacer (sin prompt nativo).
-      if (destServ !== dp.servicio) { setCamaInput(""); setMoverInfo({ pacienteId: dp.id, iniciales: dp.iniciales, servicio: destServ, prevServicio: dp.servicio, prevCama: dp.cama }); }
+      if (destServ !== dp.servicio) { setCamaInput(""); setMoverInfo({ pacienteId: dp.id, iniciales: dp.iniciales, servicio: destServ, prevServicio: dp.servicio, prevCama: dp.cama, sinCama: servicioSinCama(destServ) }); }
     };
     // Hay que MANTENER presionado el asa un instante antes de arrastrar,
     // para no activar el drag al hacer scroll con el dedo encima del ⠿.
@@ -14042,7 +14659,7 @@ const cargarMiembrosEquipo = async () => {
     setError("");
     if (!nuevo.iniciales.trim()) return setError("Ingresa las iniciales");
     if (nuevo.iniciales.length > 100) return setError("Máximo 100 caracteres");
-    if (!nuevo.cama.trim()) return setError("Ingresa la cama");
+    if (!nuevo.cama.trim() && !servicioSinCama(nuevo.servicio)) return setError("Ingresa la cama");
     if (!nuevo.servicio.trim() || nuevo.servicio === "__nuevo__") return setError("Ingresa el servicio");
     if (!nuevo.diagnostico.trim()) return setError("Ingresa el diagnóstico");
 
@@ -14054,7 +14671,7 @@ const cargarMiembrosEquipo = async () => {
       rut: nuevo.rut.trim() || null,
       edad: nuevo.edad ? parseInt(nuevo.edad) : null,
       sexo: nuevo.sexo,
-      cama: nuevo.cama.trim(),
+      cama: servicioSinCama(nuevo.servicio) ? "" : nuevo.cama.trim(),
       servicio: nuevo.servicio.trim(),
       diagnostico: nuevo.diagnostico.trim(),
       plan_manejo: nuevo.plan_manejo.trim() || null,
@@ -14085,7 +14702,7 @@ const cargarMiembrosEquipo = async () => {
     // La fecha de alta acompaña al estado: se fija al dar de alta y se limpia al reactivar.
     const previo = { estado: paciente.estado, fecha_alta: paciente.fecha_alta ?? null };
     const cambios = nuevoEstado === "alta"
-      ? { estado: "alta", fecha_alta: new Date().toISOString().slice(0, 10) }
+      ? { estado: "alta", fecha_alta: hoyLocalISO() }
       : { estado: nuevoEstado, fecha_alta: null };
     let result = await actualizarPaciente(paciente.id, cambios);
     // Si la columna fecha_alta aún no existe en la BD, se reintenta solo con el estado.
@@ -14117,7 +14734,7 @@ const cargarMiembrosEquipo = async () => {
     // Avisar a los encargados cuando se da de alta
     if (nuevoEstado === "alta" && Array.isArray(paciente.encargados)) {
       paciente.encargados.filter(id => id !== currentUser.id).forEach(id => {
-        crearNotificacion(id, `Paciente dado de alta: ${paciente.iniciales} (cama ${paciente.cama}) — por ${currentUser.nombre}`, "paciente");
+        crearNotificacion(id, `Paciente dado de alta: ${paciente.iniciales}${camaNota(paciente)} — por ${currentUser.nombre}`, "paciente");
       });
     }
   };
@@ -14157,7 +14774,7 @@ const guardarEdicion = async () => {
     rut: (editForm.rut || "").trim() || null,
     edad: editForm.edad ? parseInt(editForm.edad) : null,
     sexo: editForm.sexo,
-    cama: editForm.cama.trim(),
+    cama: servicioSinCama(editForm.servicio) ? "" : editForm.cama.trim(),
     servicio: editForm.servicio.trim(),
     diagnostico: editForm.diagnostico.trim(),
     plan_manejo: editForm.plan_manejo.trim() || null,
@@ -14178,7 +14795,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
   setPacientes(prev => prev.map(p => p.id === pacienteId ? result.paciente : p));
   // Notificar a los recién agregados (no a quien se auto-asigna)
   nuevosEncargados.filter(id => !previos.includes(id) && id !== currentUser.id).forEach(id => {
-    crearNotificacion(id, `Te asignaron como encargado del paciente ${paciente?.iniciales || ""} (cama ${paciente?.cama || "?"}) — por ${currentUser.nombre}`, "paciente");
+    crearNotificacion(id, `Te asignaron como encargado del paciente ${paciente?.iniciales || ""}${camaNota(paciente)} — por ${currentUser.nombre}`, "paciente");
   });
 };
   const toggleOperado = async () => {
@@ -14326,7 +14943,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
     doc.setFont(F.FUENTE, "normal"); doc.setFontSize(F.DATOS);
     doc.text(`Nombre: ${seleccionado.iniciales || ""}`, F.M, y);
     doc.text(`Edad: ${seleccionado.edad || ""}`, W - F.M - 38, y); y += 5;
-    doc.text(`Ficha: ${seleccionado.ficha_clinica || seleccionado.rut || ""}    Servicio: ${seleccionado.servicio || ""}    Cama: ${seleccionado.cama || "—"}`, F.M, y); y += 5;
+    doc.text(`Ficha: ${seleccionado.ficha_clinica || seleccionado.rut || ""}    Servicio: ${seleccionado.servicio || ""}${camaTxt(seleccionado) ? `    Cama: ${seleccionado.cama || "—"}` : ""}`, F.M, y); y += 5;
     doc.setDrawColor(150); doc.line(F.M, y, W - F.M, y); y += 7;
     return { doc, W, y };
   };
@@ -14377,7 +14994,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
     doc.setFont("helvetica", "bold"); doc.setFontSize(11);
     doc.text(seleccionado.iniciales || "Paciente", M, y); y += 5.2;
     doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(90, 90, 90);
-    doc.text(`Edad ${seleccionado.edad || "—"}  ·  Ficha ${seleccionado.ficha_clinica || seleccionado.rut || "—"}  ·  ${seleccionado.servicio || "—"}  ·  Cama ${seleccionado.cama || "—"}`, M, y); y += 4.6;
+    doc.text(`Edad ${seleccionado.edad || "—"}  ·  Ficha ${seleccionado.ficha_clinica || seleccionado.rut || "—"}  ·  ${seleccionado.servicio || "—"}${camaTxt(seleccionado) ? `  ·  ${camaTxt(seleccionado)}` : ""}`, M, y); y += 4.6;
     // Cirugía realizada y días post-operatorios.
     const cxs = Array.isArray(seleccionado.cirugias_realizadas) ? seleccionado.cirugias_realizadas : [];
     const ultCx = cxs[cxs.length - 1];
@@ -14452,7 +15069,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
       autor_id: currentUser.id,
       equipo_id: esEquipo ? contexto : null,
       paciente_id: seleccionado.id,
-      texto: `[${seleccionado.iniciales} · cama ${seleccionado.cama}] ${nuevoPendientePac.texto.trim()}`,
+      texto: `[${unirPartes(seleccionado.iniciales, camaTxt(seleccionado, "").toLowerCase() || seleccionado.servicio)}] ${nuevoPendientePac.texto.trim()}`,
       prioridad: nuevoPendientePac.prioridad,
       fecha_objetivo: nuevoPendientePac.fecha_objetivo || null,
       encargados: nuevoPendientePac.encargados,
@@ -14844,7 +15461,9 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
           </div>
           <div>
             <label style={labelStyle}>Cama</label>
-            <input value={nuevo.cama} onFocus={e=>e.target.select()} onChange={e=>setNuevo({...nuevo,cama:e.target.value})} placeholder="3-12" style={inputStyle}/>
+            {servicioSinCama(nuevo.servicio)
+              ? <div style={{...inputStyle,color:"var(--texto-ter)",background:"var(--fondo-suave)"}}>No se usa en Urgencias</div>
+              : <input value={nuevo.cama} onFocus={e=>e.target.select()} onChange={e=>setNuevo({...nuevo,cama:e.target.value})} placeholder="3-12" style={inputStyle}/>}
           </div>
         </div>
 
@@ -15057,7 +15676,9 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
       <div style={{display:"flex",gap:8}}>
         <div style={{flex:1}}>
           <label style={labelStyle}>Cama</label>
-          <input value={editForm.cama} onFocus={e=>e.target.select()} onChange={e=>setEditForm({...editForm,cama:e.target.value})} placeholder="3-12" style={inputStyle}/>
+          {servicioSinCama(editForm.servicio)
+            ? <div style={{...inputStyle,color:"var(--texto-ter)",background:"var(--fondo-suave)"}}>No se usa</div>
+            : <input value={editForm.cama} onFocus={e=>e.target.select()} onChange={e=>setEditForm({...editForm,cama:e.target.value})} placeholder="3-12" style={inputStyle}/>}
         </div>
         <div style={{flex:2}}>
           <label style={labelStyle}>Servicio / Piso</label>
@@ -15128,7 +15749,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
         <div>
           <div style={{fontSize:18,fontWeight:700,color:"var(--texto)"}}>{seleccionado.iniciales} <span style={{fontSize:20,fontWeight:700,color:seleccionado.sexo==="F"?"var(--chip-rosa)":"var(--primario)"}}>{seleccionado.sexo==="F"?"♀":"♂"}</span></div>
           <div style={{fontSize:16,fontWeight:600,color:"var(--texto-sec)",marginTop:4}}>
-            {seleccionado.edad} años · Cama {seleccionado.cama || "por asignar"} · {seleccionado.servicio}
+            {unirPartes(seleccionado.edad ? `${seleccionado.edad} años` : "", camaTxt(seleccionado, "Cama por asignar"), seleccionado.servicio)}
           </div>
           {(seleccionado.ficha_clinica || seleccionado.rut) && (
             <div style={{fontSize:"var(--fs-2)",color:"var(--texto-ter)",marginTop:3}}>
@@ -15520,8 +16141,8 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
               <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",marginBottom:4}}>Agregar encargado:</div>
               <select value="" onChange={e=>{const uid=e.target.value; if(uid && !nuevoPendientePac.encargados.includes(uid)) setNuevoPendientePac({...nuevoPendientePac,encargados:[...nuevoPendientePac.encargados,uid]});}} style={{...inputStyle,marginBottom:6}}>
                 <option value="">Seleccionar miembro…</option>
-                {miembrosEquipo.filter(m=>m.perfiles?.id && !nuevoPendientePac.encargados.includes(m.perfiles.id)).map(m => (
-                  <option key={m.perfiles.id} value={m.perfiles.id}>{m.perfiles.nombre}</option>
+                {miembrosParaAsignar(miembrosEquipo).filter(m=>m.perfiles?.id && !nuevoPendientePac.encargados.includes(m.perfiles.id)).map(m => (
+                  <option key={m.perfiles.id} value={m.perfiles.id}>{nombreEtiqueta(m.perfiles.id, m.perfiles.nombre)}</option>
                 ))}
               </select>
               {nuevoPendientePac.encargados.length > 0 && (
@@ -15529,7 +16150,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
                   {nuevoPendientePac.encargados.map(uid => {
                     const m = miembrosEquipo.find(x=>x.perfiles?.id===uid);
                     return (
-                      <span key={uid} onClick={()=>setNuevoPendientePac({...nuevoPendientePac,encargados:nuevoPendientePac.encargados.filter(x=>x!==uid)})} style={{padding:"4px 11px",fontSize:"var(--fs-0)",borderRadius:14,cursor:"pointer",background:"var(--primario)",color:"var(--texto-inv)",fontWeight:600}}>{m?.perfiles?.nombre||"?"} ✕</span>
+                      <span key={uid} onClick={()=>setNuevoPendientePac({...nuevoPendientePac,encargados:nuevoPendientePac.encargados.filter(x=>x!==uid)})} style={{padding:"4px 11px",fontSize:"var(--fs-0)",borderRadius:14,cursor:"pointer",background:"var(--primario)",color:"var(--texto-inv)",fontWeight:600}}>{nombreEtiqueta(uid, m?.perfiles?.nombre||"?")} ✕</span>
                     );
                   })}
                 </div>
@@ -16077,9 +16698,22 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
           </div>
         )}
         <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",marginLeft:soloLectura?0:"auto"}}>
-          {pacientesFiltrados.length} pacientes
+          {pacientesFiltrados.length} paciente{pacientesFiltrados.length===1?"":"s"}{filtroEstado==="sin_asignar" ? " sin asignar" : ""}
+          {sinAsignar.length > 0 && filtroEstado !== "sin_asignar" && (
+            <> · <button onClick={()=>setFiltroEstado("sin_asignar")} title="Ver solo los pacientes sin asignar" style={{background:"none",border:"none",padding:0,color:"var(--alerta)",fontSize:"var(--fs-0)",fontWeight:700,cursor:"pointer",textDecoration:"underline",textUnderlineOffset:2}}>{sinAsignar.length} sin asignar</button></>
+          )}
+          {filtroEstado === "sin_asignar" && (
+            <> · <button onClick={()=>setFiltroEstado("activo")} style={{background:"none",border:"none",padding:0,color:"var(--primario)",fontSize:"var(--fs-0)",fontWeight:700,cursor:"pointer",textDecoration:"underline",textUnderlineOffset:2}}>ver todos</button></>
+          )}
         </div>
       </div>
+
+      {hojaEtiqueta === "mia" && (
+        <HojaModal titulo="🎨 Mi etiqueta" onClose={()=>setHojaEtiqueta(null)}><EditorEtiqueta currentUser={currentUser} onListo={()=>setHojaEtiqueta(null)} /></HojaModal>
+      )}
+      {hojaEtiqueta === "orden" && esEquipo && (
+        <HojaModal titulo="Lista para asignar" onClose={()=>setHojaEtiqueta(null)}><OrdenEncargados equipoId={contexto} miembros={miembrosEquipo} currentUser={currentUser} onListo={()=>setHojaEtiqueta(null)} /></HojaModal>
+      )}
 
       {/* MODAL: distribución de pacientes por encargado */}
       {/* HOJA: mover paciente de servicio (mantén presionado una tarjeta) */}
@@ -16129,16 +16763,17 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
         const item = (label, fn, color) => (<button onClick={()=>{ cerrar(); fn(); }} style={{textAlign:"left",padding:"12px 14px",fontSize:"var(--fs-2)",fontWeight:600,background:"var(--fondo-suave)",color:color||"var(--texto)",border:"0.5px solid var(--borde)",borderRadius:9,cursor:"pointer"}}>{label}</button>);
         return (
           <div onClick={cerrar} style={{position:"fixed",inset:0,background:"rgba(15,23,42,0.45)",display:"flex",alignItems:"flex-end",justifyContent:"center",zIndex:66}}>
-            <div onClick={e=>e.stopPropagation()} style={{background:"var(--fondo)",borderTopLeftRadius:16,borderTopRightRadius:16,padding:"16px 16px 24px",width:"100%",maxWidth:480}}>
+            <div onClick={e=>e.stopPropagation()} style={{background:"var(--fondo)",borderTopLeftRadius:16,borderTopRightRadius:16,padding:"16px 16px 24px",width:"100%",maxWidth:480,maxHeight:"88dvh",overflowY:"auto",WebkitOverflowScrolling:"touch"}}>
               <div style={{width:36,height:4,background:"var(--borde)",borderRadius:2,margin:"0 auto 12px"}}/>
               <div style={{fontSize:"var(--fs-2)",fontWeight:700,color:"var(--texto)"}}>{p.iniciales}</div>
-              <div style={{fontSize:"var(--fs-1)",color:"var(--texto-ter)",marginBottom:12}}>Cama {p.cama||"—"} · {p.servicio}</div>
+              <div style={{fontSize:"var(--fs-1)",color:"var(--texto-ter)",marginBottom:12}}>{unirPartes(camaTxt(p), p.servicio)}</div>
               <div style={{display:"flex",flexDirection:"column",gap:8}}>
                 {item(p.estado==="alta"?"↩️ Reactivar (marcar activo)":"✅ Dar de alta", ()=>cambiarEstado(p, p.estado==="alta"?"activo":"alta"), p.estado==="alta"?"var(--primario)":"var(--exito)")}
                 {item("📄 Adjuntar ingreso", ()=>setIngresoPacienteMenu(p))}
                 {item("📷 Ingreso desde foto", ()=>{ fotoMenuTargetRef.current = p; inputFotoMenuRef.current?.click(); })}
                 {item("🔀 Cambiar de servicio", ()=>setMoverPaciente(p))}
-                {item("🛏️ Cambiar cama", ()=>{ setCamaInput(p.cama||""); setMoverInfo({ pacienteId:p.id, iniciales:p.iniciales, servicio:p.servicio, prevServicio:p.servicio, prevCama:p.cama, soloCama:true }); })}
+                {!servicioSinCama(p.servicio) && item("🛏️ Cambiar cama", ()=>{ setCamaInput(p.cama||""); setMoverInfo({ pacienteId:p.id, iniciales:p.iniciales, servicio:p.servicio, prevServicio:p.servicio, prevCama:p.cama, soloCama:true }); })}
+                {puedeCertificar && item("📜 Emitir certificado", ()=>setCertPaciente(p))}
                 {item("🩸 Transfusión", ()=>setTxPacienteMenu(p), "var(--peligro)")}
                 {!soloLectura && item(contexto === "personal" ? "👥 Pasar a un equipo" : "🔒 Visibilidad y traspaso", ()=>setAmbitoPaciente(p))}
                 {item("✏️ Editar", ()=>{ abrirFicha(p); setAutoEditId(p.id); })}
@@ -16168,17 +16803,29 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
           onClose={() => setAmbitoPaciente(null)}
         />
       )}
+      {certPaciente && (
+        <HojaModal titulo="📜 Emitir certificado" ancho={620} onClose={()=>setCertPaciente(null)}><CertificadosForm currentUser={currentUser} paciente={certPaciente} /></HojaModal>
+      )}
       {txPacienteMenu && <OrdenTransfusionModal paciente={txPacienteMenu} currentUser={currentUser} examenes={[]} onClose={()=>setTxPacienteMenu(null)} />}
-      {ingresoPacienteMenu && <IngresoModal currentUser={currentUser} contexto={contexto} ingresoExistente={{ datos: { nombre: ingresoPacienteMenu.iniciales, ficha: ingresoPacienteMenu.ficha_clinica || "", rut: ingresoPacienteMenu.rut || "", edad: String(ingresoPacienteMenu.edad || ""), sexo: ingresoPacienteMenu.sexo || "", hipotesis: ingresoPacienteMenu.diagnostico || "" } }} onCreado={()=>{}} onClose={()=>setIngresoPacienteMenu(null)} />}
+      {ingresoPacienteMenu && <IngresoModal currentUser={currentUser} contexto={contexto} ingresoExistente={{ datos: { nombre: ingresoPacienteMenu.iniciales, ficha: ingresoPacienteMenu.ficha_clinica || "", rut: ingresoPacienteMenu.rut || "", edad: String(ingresoPacienteMenu.edad || ""), sexo: ingresoPacienteMenu.sexo || "", hipotesis: ingresoPacienteMenu.diagnostico || "" } }} onAdjuntarAFicha={async (texto, f)=>{
+        const p = pacientes.find(x=>x.id===ingresoPacienteMenu.id) || ingresoPacienteMenu;
+        const patch = { historia: [p.historia, texto].filter(Boolean).join("\n\n") };
+        if (f.ficha?.trim() && !p.ficha_clinica) patch.ficha_clinica = f.ficha.trim().slice(0, 30);
+        if (f.rut?.trim() && !p.rut) patch.rut = f.rut.trim().slice(0, 15);
+        const r = await actualizarPaciente(p.id, patch);
+        if (r.ok) { setPacientes(prev=>prev.map(x=>x.id===p.id?r.paciente:x)); uroToast(`✓ Ingreso agregado a la historia de ${p.iniciales}.`); }
+        return r;
+      }} onClose={()=>setIngresoPacienteMenu(null)} />}
       {moverInfo && (
         <div style={{position:"fixed",left:0,right:0,bottom:0,zIndex:66,display:"flex",justifyContent:"center",padding:12,pointerEvents:"none"}}>
           <div style={{pointerEvents:"auto",background:"var(--fondo)",border:"0.5px solid var(--borde)",borderRadius:12,boxShadow:"0 8px 28px rgba(0,0,0,0.28)",padding:"12px 14px",width:"100%",maxWidth:440}}>
-            <div style={{fontSize:"var(--fs-1)",color:"var(--texto-sec)",marginBottom:8}}>{moverInfo.soloCama ? <>Cambiar cama de <b>{moverInfo.iniciales}</b></> : <><b>{moverInfo.iniciales}</b> pasó a <b>{moverInfo.servicio}</b>. ¿Nueva cama?</>}</div>
-            <div style={{display:"flex",gap:6,alignItems:"center"}}>
+            <div style={{fontSize:"var(--fs-1)",color:"var(--texto-sec)",marginBottom:8}}>{moverInfo.soloCama ? <>Cambiar cama de <b>{moverInfo.iniciales}</b></> : <><b>{moverInfo.iniciales}</b> pasó a <b>{moverInfo.servicio}</b>{moverInfo.sinCama ? ", sin cama." : ". ¿Nueva cama?"}</>}</div>
+            {moverInfo.sinCama && <button onClick={()=>setMoverInfo(null)} style={{width:"100%",padding:"9px 12px",fontSize:"var(--fs-2)",fontWeight:600,background:"var(--primario)",color:"var(--texto-inv)",border:"none",borderRadius:7,cursor:"pointer"}}>Listo</button>}
+            {!moverInfo.sinCama && <div style={{display:"flex",gap:6,alignItems:"center"}}>
               <input value={camaInput} onChange={e=>setCamaInput(e.target.value)} placeholder="Cama" style={{flex:1,minWidth:0,padding:"9px 11px",fontSize:"var(--fs-2)",border:"0.5px solid var(--borde)",borderRadius:7,background:"var(--superficie)",color:"var(--texto)",boxSizing:"border-box"}} onKeyDown={e=>{if(e.key==="Enter")guardarCamaMovido();}} />
               <button onClick={guardarCamaMovido} style={{flexShrink:0,padding:"9px 12px",fontSize:"var(--fs-2)",fontWeight:600,background:"var(--primario)",color:"var(--texto-inv)",border:"none",borderRadius:7,cursor:"pointer",whiteSpace:"nowrap"}}>Guardar</button>
               <button onClick={()=>{setMoverInfo(null);setCamaInput("");}} style={{flexShrink:0,padding:"9px 12px",fontSize:"var(--fs-2)",background:"var(--superficie)",color:"var(--texto-sec)",border:"0.5px solid var(--borde)",borderRadius:7,cursor:"pointer",whiteSpace:"nowrap"}}>Omitir</button>
-            </div>
+            </div>}
             {!moverInfo.soloCama && <button onClick={deshacerMovimiento} style={{marginTop:8,background:"none",border:"none",color:"var(--peligro)",fontSize:"var(--fs-1)",cursor:"pointer",padding:0,fontWeight:600}}>↩️ Deshacer movimiento</button>}
           </div>
         </div>
@@ -16195,11 +16842,11 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
             <div onClick={e=>e.stopPropagation()} style={{background:"var(--fondo)",borderTopLeftRadius:16,borderTopRightRadius:16,padding:"16px 16px 24px",width:"100%",maxWidth:480,maxHeight:"80vh",overflowY:"auto",WebkitOverflowScrolling:"touch"}}>
               <div style={{width:36,height:4,background:"var(--borde)",borderRadius:2,margin:"0 auto 12px"}}/>
               <div style={{fontSize:"var(--fs-2)",fontWeight:700,color:"var(--texto)"}}>{pac.iniciales}</div>
-              <div style={{fontSize:"var(--fs-1)",color:"var(--texto-ter)",marginBottom:12}}>Cama {pac.cama||"—"} · {pac.servicio} · ¿quién queda a cargo?</div>
+              <div style={{fontSize:"var(--fs-1)",color:"var(--texto-ter)",marginBottom:12}}>{unirPartes(camaTxt(pac), pac.servicio)} · ¿quién queda a cargo?</div>
               <div style={{display:"flex",flexDirection:"column",gap:6}}>
                 {miembrosEquipo.length === 0 ? (
                   <div style={{fontSize:"var(--fs-1)",color:"var(--texto-ter)",fontStyle:"italic"}}>Este contexto no tiene equipo con miembros.</div>
-                ) : miembrosEquipo.map(m => {
+                ) : miembrosParaAsignar(miembrosEquipo, encargados).map(m => {
                   const uid = m.perfiles?.id || m.user_id;
                   if (!uid) return null;
                   const asignado = encargados.includes(uid);
@@ -16225,6 +16872,23 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
               <div style={{fontSize:"var(--fs-3)",fontWeight:700,color:"var(--texto)"}}>👥 Distribución de pacientes</div>
               <button onClick={()=>setShowDistribucion(false)} style={{background:"none",border:"none",fontSize:18,cursor:"pointer",color:"var(--texto-ter)",lineHeight:1}}>✕</button>
             </div>
+            {sinAsignar.length > 0 && (
+              <div style={{background:"var(--alerta-bg)",border:"1px dashed var(--alerta-borde)",borderRadius:8,marginBottom:8,overflow:"hidden"}}>
+                <div onClick={()=>setDistDoctor(distDoctor==="__sin__"?null:"__sin__")} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"9px 12px",cursor:"pointer"}}>
+                  <span style={{fontSize:"var(--fs-2)",fontWeight:700,color:"var(--alerta)"}}>{distDoctor==="__sin__"?"▾":"▸"} Pacientes sin asignar</span>
+                  <span style={{fontSize:"var(--fs-2)",fontWeight:700,color:"var(--fondo)",background:"var(--alerta)",padding:"2px 10px",borderRadius:10}}>{sinAsignar.length}</span>
+                </div>
+                {distDoctor==="__sin__" && <div style={{padding:"0 12px 10px 26px",display:"flex",flexDirection:"column",gap:6}}>
+                  {sinAsignar.map(p=>(
+                    <div key={p.id} onClick={()=>{ if (soloLectura) { setShowDistribucion(false);setDistDoctor(null);abrirFicha(p); } else setRedistribuirPac(p); }} style={{fontSize:"var(--fs-1)",color:"var(--texto)",cursor:"pointer",display:"flex",justifyContent:"space-between",gap:8,padding:"3px 0"}}>
+                      <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.iniciales}</span>
+                      <span style={{color:"var(--texto-sec)",flexShrink:0}}>{unirPartes(camaTxt(p), p.servicio)}</span>
+                    </div>
+                  ))}
+                  {!soloLectura && <div style={{fontSize:"var(--fs-0)",color:"var(--texto-sec)",fontStyle:"italic"}}>Toca a un paciente para asignarlo.</div>}
+                </div>}
+              </div>
+            )}
             {cargaPorMedico.length === 0 ? (
               <div style={{fontSize:"var(--fs-1)",color:"var(--texto-ter)",fontStyle:"italic",padding:"6px 0"}}>Aún no hay pacientes activos con encargados asignados.</div>
             ) : (
@@ -16236,7 +16900,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
                   <div key={c.id||i} style={{background:"var(--fondo-suave)",borderRadius:8,borderLeft:`4px solid ${colorMedico(c.id)}`,overflow:"hidden"}}>
                     <div onClick={()=>setDistDoctor(abierto?null:c.id)} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"9px 12px",cursor:"pointer"}}>
                       <span style={{fontSize:"var(--fs-2)",color:"var(--texto)",display:"flex",alignItems:"center",gap:8}}><span style={{width:11,height:11,borderRadius:"50%",background:colorMedico(c.id),flexShrink:0}}/>{abierto?"▾":"▸"} {c.nombre}</span>
-                      <span style={{fontSize:"var(--fs-2)",fontWeight:700,color:"#fff",background:colorMedico(c.id),padding:"2px 10px",borderRadius:10}}>{c.n}</span>
+                      <span style={{fontSize:"var(--fs-2)",fontWeight:700,color:textoSobre(colorMedico(c.id)),background:colorMedico(c.id),padding:"2px 10px",borderRadius:10}}>{c.n}</span>
                     </div>
                     {abierto && <div style={{padding:"0 12px 10px 30px",display:"flex",flexDirection:"column",gap:4}}>
                       {suyos.length===0 ? <div style={{fontSize:"var(--fs-1)",color:"var(--texto-ter)",fontStyle:"italic"}}>Sin pacientes activos.</div> :
@@ -16246,7 +16910,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
                           title={soloLectura ? undefined : "Deja presionado para redistribuir"}
                           style={{fontSize:"var(--fs-1)",color:"var(--texto)",cursor:"pointer",display:"flex",justifyContent:"space-between",gap:8,padding:"2px 0",userSelect:"none",WebkitUserSelect:"none",WebkitTouchCallout:"none"}}>
                           <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.iniciales}</span>
-                          <span style={{color:"var(--texto-ter)",flexShrink:0}}>Cama {p.cama||"—"} · {p.servicio}</span>
+                          <span style={{color:"var(--texto-ter)",flexShrink:0}}>{unirPartes(camaTxt(p), p.servicio)}</span>
                         </div>
                       ))}
                       {!soloLectura && suyos.length>0 && <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",fontStyle:"italic",marginTop:2}}>Deja presionado a un paciente para redistribuirlo.</div>}
@@ -16273,8 +16937,8 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
 
       {(!loadingPacientes || pacientes.length > 0) && filtroEstado !== "alta" && pacientesFiltrados.length === 0 && !loadingPacientes && (
         <div style={{textAlign:"center",padding:"40px 20px",color:"var(--texto-ter)",fontSize:"var(--fs-2)",lineHeight:1.6}}>
-          No hay pacientes en este contexto.<br/>
-          {soloLectura ? "" : (esEquipo ? "Toca de nuevo la pestaña para agregar con + Nuevo" : "Toca de nuevo la pestaña y crea tu primer paciente con + Nuevo")}
+          {filtroEstado === "sin_asignar" ? "Todos los pacientes tienen a alguien a cargo." : "No hay pacientes en este contexto."}<br/>
+          {soloLectura || filtroEstado === "sin_asignar" ? "" : (esEquipo ? "Toca de nuevo la pestaña para agregar con + Nuevo" : "Toca de nuevo la pestaña y crea tu primer paciente con + Nuevo")}
         </div>
       )}
 
@@ -16383,10 +17047,10 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
                               onClick={(e)=>e.stopPropagation()}
                               onPointerDown={(e)=>iniciarDragPac(e,p)}
                               title="Arrastra para reordenar o cambiar de servicio" style={{cursor:"grab",fontSize:16,color:"var(--texto-ter)",padding:"0 3px",touchAction:"none",lineHeight:1,userSelect:"none"}}>⠿</div>}
-                            <div style={{fontSize:"var(--fs-0)",fontWeight:600,color:"var(--primario)",background:"var(--chip-azul-bg)",padding:"2px 8px",borderRadius:8,whiteSpace:"nowrap"}}>Cama {p.cama || "—"}</div>
+                            {camaTxt(p) && <div style={{fontSize:"var(--fs-0)",fontWeight:600,color:"var(--primario)",background:"var(--chip-azul-bg)",padding:"2px 8px",borderRadius:8,whiteSpace:"nowrap"}}>{camaTxt(p)}</div>}
                           </div>
                         </div>
-                        <div style={{fontSize:"var(--fs-1)",fontWeight:500,color:"var(--texto-sec)",marginBottom:3}}>{p.edad} años</div>
+                        {p.edad != null && p.edad !== "" && <div style={{fontSize:"var(--fs-1)",fontWeight:500,color:"var(--texto-sec)",marginBottom:3}}>{p.edad} años</div>}
                         {(p.ficha_clinica || p.rut) && (
                           <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",marginBottom:3}}>
                             {p.ficha_clinica ? `FC ${p.ficha_clinica}` : ""}{p.ficha_clinica && p.rut ? " · " : ""}{p.rut || ""}
@@ -16394,7 +17058,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
                         )}
                         <div style={{fontSize:"var(--fs-0)",color:"var(--texto)",lineHeight:1.3,overflow:"hidden",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical"}}>{p.diagnostico}</div>
                         {p.estado === "alta" && <div style={{fontSize:9,color:"var(--neutro)",marginTop:4,fontStyle:"italic"}}>DADO DE ALTA</div>}
-                        {esEquipo && <EncargadosPaciente paciente={p} miembros={miembrosEquipo} currentUser={currentUser} onActualizar={asignarEncargados} />}
+                        {esEquipo && <EncargadosPaciente paciente={p} miembros={miembrosEquipo} currentUser={currentUser} onActualizar={asignarEncargados} onMiEtiqueta={()=>setHojaEtiqueta("mia")} onOrdenar={soloLectura ? null : ()=>setHojaEtiqueta("orden")} />}
                       </div>
                       </Fragment>
                     ))}
@@ -16435,58 +17099,340 @@ function scrollParent(el) {
   return document.scrollingElement || document.documentElement;
 }
 
-// Color estable por médico desde paleta fija (usado en Distribución y en la ficha).
-const PALETA_MEDICOS = ["#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#65a30d", "#ea580c", "#4f46e5", "#0d9488", "#b45309"];
+// ════════════════════════════════════════════════════════════════
+// ETIQUETAS DE ASIGNACIÓN (v3.8.0)
+//
+// Cada persona elige el nombre y el color con que aparece al asignar
+// pacientes. El color elegido queda reservado: nadie que comparta equipo
+// puede repetirlo (lo valida la base, función guardar_mi_etiqueta).
+//
+// Quien no ha elegido recibe uno automático. Antes salía de un hash del id
+// sobre 12 colores: con 6 personas ya era más probable que no que dos
+// coincidieran. Ahora se reparte por orden de ingreso al equipo y sin
+// repetir, descontando los que alguien ya eligió.
+// ════════════════════════════════════════════════════════════════
+const COLORES_ETIQUETA = [
+  ["Azul", "#2563eb"], ["Rojo", "#dc2626"], ["Verde", "#16a34a"], ["Naranjo", "#f97316"],
+  ["Morado", "#7c3aed"], ["Celeste", "#38bdf8"], ["Café", "#92400e"], ["Rosado", "#ec4899"],
+  ["Turquesa", "#0f9b8e"], ["Amarillo", "#facc15"], ["Azul marino", "#1e3a8a"], ["Lima", "#a3e635"],
+  ["Burdeo", "#881337"], ["Lavanda", "#c4b5fd"], ["Oliva", "#6b7a12"], ["Durazno", "#fdba74"],
+  ["Fucsia", "#c026d3"], ["Menta", "#86efac"], ["Gris", "#64748b"], ["Rosa pálido", "#f9a8d4"],
+  ["Verde oscuro", "#14532d"], ["Mostaza", "#b7830b"], ["Agua", "#a5f3fc"], ["Grafito", "#3f3f46"],
+];
+const PALETA_MEDICOS = COLORES_ETIQUETA.map(([, hex]) => hex);
+// Estado compartido del equipo que se está viendo. `turno` descarta las
+// respuestas que llegan tarde cuando se cambia rápido de equipo.
+const ETIQ = { turno: 0, listo: false, color: new Map(), nombre: new Map(), orden: [], ocultos: new Set() };
+
+function _rgbHex(hex) {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || "");
+  return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [100, 116, 139];
+}
+// Negro o blanco, el que más contraste con el fondo: un amarillo con texto
+// amarillo —como se dibujaba antes— no se lee.
+function textoSobre(hex) {
+  const [r, g, b] = _rgbHex(hex).map((c) => { const v = c / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return 1.05 / (lum + 0.05) >= (lum + 0.05) / 0.0622 ? "#ffffff" : "#10202f";
+}
+// Distancia perceptual aproximada (redmean, 0–765). Bajo 60 se confunden.
+function distanciaColor(a, b) {
+  const [r1, g1, b1] = _rgbHex(a), [r2, g2, b2] = _rgbHex(b);
+  const rm = (r1 + r2) / 2, dr = r1 - r2, dg = g1 - g2, db = b1 - b2;
+  return Math.sqrt((2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db);
+}
+// ids en orden de ingreso al equipo → Map(id → color) sin repeticiones.
+function repartirColores(ids, elegidos) {
+  const out = new Map(), usados = new Set();
+  ids.forEach((id) => { const c = elegidos.get(id); if (c && !usados.has(c)) { out.set(id, c); usados.add(c); } });
+  // Primero quien conserva "su" color de siempre; después los desplazados, para
+  // que una elección nueva mueva a una sola persona y no a todo el equipo.
+  ids.forEach((id, i) => { const c = PALETA_MEDICOS[i]; if (!out.has(id) && c && !usados.has(c)) { out.set(id, c); usados.add(c); } });
+  let extra = 0;
+  ids.forEach((id) => {
+    if (out.has(id)) return;
+    let c = [...PALETA_MEDICOS].reverse().find((x) => !usados.has(x));
+    while (!c) { // más personas que colores: se generan tonos nuevos
+      const h = (extra++ * 137.5) % 360, f = (n) => { const k = (n + h / 30) % 12; return Math.round(255 * (0.5 - 0.35 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, "0"); };
+      const cand = `#${f(0)}${f(8)}${f(4)}`;
+      if (!usados.has(cand)) c = cand;
+    }
+    out.set(id, c); usados.add(c);
+  });
+  return out;
+}
 function colorMedico(id) {
   const s = String(id || "");
+  const c = ETIQ.color.get(s);
+  if (c) return c;
   let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 100000;
   return PALETA_MEDICOS[h % PALETA_MEDICOS.length];
 }
+function nombreEtiqueta(id, respaldo = "") { return ETIQ.nombre.get(String(id)) || respaldo; }
 
-function EncargadosPaciente({ paciente, miembros, currentUser, onActualizar }) {
+function _aplicarEtiquetas({ personas = [], config = null }) {
+  const ids = personas.map((p) => String(p.id));
+  ETIQ.color = repartirColores(ids, new Map(personas.filter((p) => p.tag_color).map((p) => [String(p.id), String(p.tag_color).toLowerCase()])));
+  ETIQ.nombre = new Map(personas.map((p) => [String(p.id), (p.tag_nombre || "").trim() || p.nombre || ""]).filter(([, n]) => n));
+  ETIQ.orden = Array.isArray(config?.orden) ? config.orden.map(String) : [];
+  ETIQ.ocultos = new Set(Array.isArray(config?.ocultos) ? config.ocultos.map(String) : []);
+  ETIQ.listo = true;
+  try { window.dispatchEvent(new CustomEvent("uro-etiquetas-cambio")); } catch {}
+}
+
+// Carga personas, colores y orden del contexto. En "Mis pacientes" reúne a los
+// miembros de todos mis equipos, porque ahí se mezclan pacientes de varios.
+async function cargarEtiquetas(contexto, equipos = []) {
+  const turno = ++ETIQ.turno;
+  const kCache = `etiquetas:${contexto}`;
+  ETIQ.listo = false;
+  try { const c = await leerSnapshot(kCache); if (c && turno === ETIQ.turno && !ETIQ.listo) _aplicarEtiquetas(c); } catch {}
+  try {
+    let ids = [];
+    if (contexto !== "personal") {
+      const { data } = await supabase.from("miembros_equipo").select("user_id, fecha_union").eq("equipo_id", contexto).order("fecha_union", { ascending: true });
+      ids = (data || []).map((m) => m.user_id);
+    }
+    if (!ids.length) {
+      const eqs = contexto === "personal" ? equipos : equipos.filter((e) => String(e.id) === String(contexto));
+      ids = eqs.flatMap((e) => [e.dueno_id, ...(e.miembros_equipo || []).map((m) => m.user_id)]);
+    }
+    ids = [...new Set(ids.filter(Boolean).map(String))];
+    if (!ids.length) return;
+    let r = await supabase.from("perfiles").select("id, nombre, tag_nombre, tag_color").in("id", ids);
+    if (r.error) r = await supabase.from("perfiles").select("id, nombre").in("id", ids); // sin la migración v3.8.0
+    if (r.error) return;
+    const porId = new Map((r.data || []).map((p) => [String(p.id), p]));
+    const personas = ids.map((id) => porId.get(id) || { id });
+    let config = null;
+    if (contexto !== "personal") {
+      const { data } = await supabase.from("equipos").select("encargados_config").eq("id", contexto).maybeSingle();
+      config = data?.encargados_config || null;
+    }
+    if (turno !== ETIQ.turno) return;
+    _aplicarEtiquetas({ personas, config });
+    guardarSnapshot(kCache, { personas, config });
+  } catch { /* sin red: queda lo último guardado */ }
+}
+// Vuelve a dibujar el panel cuando cambian nombres, colores u orden.
+function useEtiquetas() {
+  const [v, setV] = useState(0);
+  useEffect(() => {
+    const h = () => setV((n) => n + 1);
+    window.addEventListener("uro-etiquetas-cambio", h);
+    return () => window.removeEventListener("uro-etiquetas-cambio", h);
+  }, []);
+  return v;
+}
+// Miembros en el orden que definió el equipo, sin los que ocultó. Los que ya
+// están asignados siempre aparecen, o no habría cómo quitarlos.
+function miembrosParaAsignar(miembros = [], asignados = [], incluirOcultos = false) {
+  const idDe = (m) => String(m.perfiles?.id || m.user_id || "");
+  const pos = new Map(ETIQ.orden.map((id, i) => [id, i]));
+  const ya = new Set(asignados.map(String));
+  return miembros
+    .map((m, i) => ({ m, i, id: idDe(m) }))
+    .filter((x) => x.id && (incluirOcultos || !ETIQ.ocultos.has(x.id) || ya.has(x.id)))
+    .sort((a, b) => (pos.has(a.id) ? pos.get(a.id) : 9999) - (pos.has(b.id) ? pos.get(b.id) : 9999) || a.i - b.i)
+    .map((x) => x.m);
+}
+function ChipPersona({ id, nombre, onClick, grande = false }) {
+  const c = colorMedico(id);
+  return (
+    <span onClick={onClick} style={{ display: "inline-block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: grande ? "var(--fs-2)" : "var(--fs-1)", background: c, color: textoSobre(c), padding: grande ? "5px 13px" : "3px 9px", borderRadius: 12, fontWeight: 600, cursor: onClick ? "pointer" : undefined, boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.28)" }}>{nombre}</span>
+  );
+}
+const _faltaMigracion = (msg) => /(does not exist|not find|schema cache|PGRST202)/i.test(String(msg || ""));
+const _errorMigracion = (msg) => (_faltaMigracion(msg) ? "Falta ejecutar migracion_v3.8.0.sql en Supabase." : String(msg || "Error"));
+
+// ─── Mi etiqueta: nombre y color con que me ven al asignar pacientes ───
+function EditorEtiqueta({ currentUser, onListo }) {
+  const [nombre, setNombre] = useState("");
+  const [color, setColor] = useState("");          // "" = automático
+  const [ocupados, setOcupados] = useState([]);    // [{ nombre, color }] de quienes comparten equipo conmigo
+  const [cargando, setCargando] = useState(true);
+  const [guardando, setGuardando] = useState(false);
+  const [msg, setMsg] = useState("");
+  const libreRef = useRef(null);
+
+  const cargar = async () => {
+    try {
+      const { data: yo, error } = await supabase.from("perfiles").select("nombre, tag_nombre, tag_color").eq("id", currentUser.id).single();
+      if (error) { setMsg("⚠️ " + _errorMigracion(error.message)); setCargando(false); return; }
+      setNombre(yo?.tag_nombre || yo?.nombre || currentUser.nombre || "");
+      setColor((yo?.tag_color || "").toLowerCase());
+      const { data: filas } = await supabase.from("miembros_equipo").select("equipo_id, user_id");
+      const mios = new Set((filas || []).filter((m) => m.user_id === currentUser.id).map((m) => m.equipo_id));
+      const ids = [...new Set((filas || []).filter((m) => mios.has(m.equipo_id) && m.user_id !== currentUser.id).map((m) => m.user_id))];
+      if (ids.length) {
+        const { data: otros } = await supabase.from("perfiles").select("id, nombre, tag_nombre, tag_color").in("id", ids);
+        setOcupados((otros || []).filter((o) => o.tag_color).map((o) => ({ nombre: o.tag_nombre || o.nombre, color: o.tag_color.toLowerCase() })));
+      }
+    } catch {}
+    setCargando(false);
+  };
+  useEffect(() => { cargar(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [currentUser.id]);
+
+  const duenoDe = (hex) => ocupados.find((o) => o.color === hex)?.nombre || null;
+  const parecidoA = (hex) => ocupados.find((o) => distanciaColor(o.color, hex) < 60)?.nombre || null;
+  const esLibre = !!color && !PALETA_MEDICOS.includes(color);
+  const vista = color || colorMedico(currentUser.id);
+
+  const elegir = (hex) => {
+    const de = parecidoA(hex);
+    if (de) { setMsg(`⚠️ Ese color es casi igual al de ${de}. Elige otro tono.`); return; }
+    setMsg(""); setColor(hex);
+  };
+  const guardar = async () => {
+    setGuardando(true); setMsg("");
+    const nom = nombre.trim() === (currentUser.nombre || "").trim() ? "" : nombre.trim();
+    const { data, error } = await supabase.rpc("guardar_mi_etiqueta", { p_nombre: nom, p_color: color || null });
+    setGuardando(false);
+    if (error) return setMsg("⚠️ " + _errorMigracion(error.message));
+    if (data && data.ok === false) { setMsg(`⚠️ ${data.ocupado_por} acaba de tomar ese color. Elige otro.`); cargar(); return; }
+    setMsg("✓ Etiqueta guardada.");
+    try { window.dispatchEvent(new CustomEvent("uro-etiquetas-recargar")); } catch {}
+    if (onListo) setTimeout(onListo, 600);
+  };
+
+  if (cargando) return <div style={{ padding: 16, textAlign: "center", color: "var(--texto-ter)", fontSize: "var(--fs-1)" }}>Cargando…</div>;
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+        <span style={{ fontSize: "var(--fs-1)", color: "var(--texto-sec)", flexShrink: 0 }}>Así te verán:</span>
+        <span style={{ minWidth: 0, background: vista, color: textoSobre(vista), padding: "5px 13px", borderRadius: 12, fontSize: "var(--fs-2)", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nombre.trim() || currentUser.nombre}</span>
+      </div>
+      <label style={labelStyle}>Nombre en la etiqueta</label>
+      <input value={nombre} onChange={(e) => setNombre(e.target.value.slice(0, 40))} maxLength={40} placeholder={currentUser.nombre} style={inputStyle} />
+      <label style={labelStyle}>Color</label>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(38px, 1fr))", gap: 8, marginBottom: 8 }}>
+        {COLORES_ETIQUETA.map(([n, hex]) => {
+          const de = duenoDe(hex), on = color === hex;
+          return (
+            <button key={hex} type="button" aria-label={de ? `${n}, lo usa ${de}` : n} title={de ? `${n} · lo usa ${de}` : n}
+              onClick={() => (de ? setMsg(`⚠️ ${n} ya lo usa ${de}.`) : elegir(hex))}
+              style={{ height: 38, borderRadius: 10, border: on ? "3px solid var(--texto)" : "1px solid var(--borde)", background: hex, color: textoSobre(hex), opacity: de ? 0.35 : 1, cursor: de ? "not-allowed" : "pointer", fontSize: 14, fontWeight: 700, padding: 0, overflow: "hidden" }}>
+              {on ? "✓" : de ? "🔒" : ""}
+            </button>
+          );
+        })}
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+        <button type="button" onClick={() => libreRef.current?.click()} style={{ padding: "7px 12px", fontSize: "var(--fs-1)", fontWeight: 600, background: "var(--superficie)", color: "var(--primario)", border: esLibre ? "1px solid var(--primario)" : "0.5px solid var(--borde)", borderRadius: 8, cursor: "pointer", display: "flex", alignItems: "center", gap: 7 }}>
+          {esLibre && <span style={{ width: 13, height: 13, borderRadius: "50%", background: color }} />}Otro color…
+        </button>
+        <input ref={libreRef} type="color" value={esLibre ? color : "#facc15"} onChange={(e) => elegir(e.target.value.toLowerCase())} aria-label="Elegir otro color" style={{ width: 1, height: 1, opacity: 0, border: "none", padding: 0, alignSelf: "flex-end" }} />
+        {color && <button type="button" onClick={() => { setColor(""); setMsg(""); }} style={{ padding: "7px 12px", fontSize: "var(--fs-1)", background: "none", color: "var(--texto-ter)", border: "none", cursor: "pointer" }}>Volver al automático</button>}
+      </div>
+      {ocupados.length > 0 && <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginBottom: 10, lineHeight: 1.4 }}>Los colores con 🔒 ya los eligió alguien de tus equipos.</div>}
+      {msg && <div style={{ ...estiloMsg(msg.startsWith("✓")), marginBottom: 10 }}>{msg}</div>}
+      <button type="button" onClick={guardar} disabled={guardando} style={{ ...btnPrimary, marginTop: 0, opacity: guardando ? 0.6 : 1 }}>{guardando ? "Guardando…" : "Guardar mi etiqueta"}</button>
+    </div>
+  );
+}
+
+// ─── Ordenar y ocultar usuarios en la lista para asignar (todo el equipo) ───
+function OrdenEncargados({ equipoId, miembros, currentUser, onListo }) {
+  const [lista, setLista] = useState(() => miembrosParaAsignar(miembros, [], true).map((m) => String(m.perfiles?.id || m.user_id)));
+  const [ocultos, setOcultos] = useState(() => new Set(ETIQ.ocultos));
+  const [guardando, setGuardando] = useState(false);
+  const [msg, setMsg] = useState("");
+  const nombreDe = (id) => { const m = miembros.find((x) => String(x.perfiles?.id || x.user_id) === id); return nombreEtiqueta(id, m?.perfiles?.nombre || "Miembro"); };
+  const mover = (i, d) => setLista((p) => { const j = i + d; if (j < 0 || j >= p.length) return p; const n = [...p]; [n[i], n[j]] = [n[j], n[i]]; return n; });
+  const alTope = (i) => setLista((p) => [p[i], ...p.filter((_, k) => k !== i)]);
+  const alternar = (id) => setOcultos((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const guardar = async () => {
+    setGuardando(true); setMsg("");
+    const { error } = await supabase.rpc("guardar_encargados_config", { p_equipo: equipoId, p_orden: lista, p_ocultos: lista.filter((id) => ocultos.has(id)) });
+    setGuardando(false);
+    if (error) return setMsg("⚠️ " + _errorMigracion(error.message));
+    try { window.dispatchEvent(new CustomEvent("uro-etiquetas-recargar")); } catch {}
+    onListo?.();
+  };
+  const ico = { width: 34, height: 34, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, background: "var(--superficie)", color: "var(--primario)", border: "0.5px solid var(--borde)", borderRadius: 8, cursor: "pointer", padding: 0 };
+  return (
+    <div>
+      <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-sec)", lineHeight: 1.45, marginBottom: 10 }}>Este orden lo ve todo el equipo. Quien ocultes sigue siendo miembro; solo deja de salir al asignar pacientes.</div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 5, marginBottom: 12 }}>
+        {lista.map((id, i) => {
+          const oculto = ocultos.has(id);
+          return (
+            <div key={id} style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 8px", background: "var(--fondo-suave)", border: "0.5px solid var(--borde)", borderRadius: 9 }}>
+              <span style={{ width: 11, height: 11, borderRadius: "50%", background: colorMedico(id), flexShrink: 0, opacity: oculto ? 0.4 : 1 }} />
+              <span style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-2)", color: oculto ? "var(--texto-ter)" : "var(--texto)", textDecoration: oculto ? "line-through" : "none", lineHeight: 1.25, overflowWrap: "anywhere" }}>{nombreDe(id)}{id === String(currentUser.id) ? " (tú)" : ""}</span>
+              <button type="button" onClick={() => alTope(i)} disabled={i === 0} aria-label="Llevar al principio" title="Llevar al principio" style={{ ...ico, opacity: i === 0 ? 0.35 : 1 }}>⤒</button>
+              <button type="button" onClick={() => mover(i, -1)} disabled={i === 0} aria-label="Subir" title="Subir" style={{ ...ico, opacity: i === 0 ? 0.35 : 1 }}>↑</button>
+              <button type="button" onClick={() => mover(i, 1)} disabled={i === lista.length - 1} aria-label="Bajar" title="Bajar" style={{ ...ico, opacity: i === lista.length - 1 ? 0.35 : 1 }}>↓</button>
+              <button type="button" onClick={() => alternar(id)} aria-pressed={oculto} style={{ ...ico, width: 70, fontSize: "var(--fs-0)", fontWeight: 600, color: oculto ? "var(--exito)" : "var(--peligro)" }}>{oculto ? "Mostrar" : "Ocultar"}</button>
+            </div>
+          );
+        })}
+      </div>
+      {msg && <div style={{ ...estiloMsg(false), marginBottom: 10 }}>{msg}</div>}
+      <button type="button" onClick={guardar} disabled={guardando} style={{ ...btnPrimary, marginTop: 0, opacity: guardando ? 0.6 : 1 }}>{guardando ? "Guardando…" : "Guardar orden"}</button>
+    </div>
+  );
+}
+
+// Marco común de las hojas anteriores.
+function HojaModal({ titulo, onClose, ancho = 460, children }) {
+  useBackClose(true, onClose);
+  return (
+    <div onClick={onClose} onPointerDown={(e) => e.stopPropagation()} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 12, cursor: "default" }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: "var(--fondo)", border: "0.5px solid var(--borde)", borderRadius: 14, padding: 18, width: "100%", maxWidth: ancho, maxHeight: "88dvh", overflowY: "auto", WebkitOverflowScrolling: "touch", userSelect: "text", WebkitUserSelect: "text" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+          <div style={{ fontSize: 17, fontWeight: 700, color: "var(--texto)" }}>{titulo}</div>
+          <button type="button" onClick={onClose} aria-label="Cerrar" style={{ background: "none", border: "none", fontSize: 20, color: "var(--texto-ter)", cursor: "pointer", lineHeight: 1 }}>✕</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function EncargadosPaciente({ paciente, miembros, currentUser, onActualizar, onMiEtiqueta, onOrdenar }) {
   const [abierto, setAbierto] = useState(false);
   const encargados = Array.isArray(paciente.encargados) ? paciente.encargados : [];
 
- const toggle = async (userId) => {
-  const nueva = encargados.includes(userId)
-    ? encargados.filter(id => id !== userId)
-    : [...encargados, userId];
-  await onActualizar(paciente.id, nueva);
-};
-
-  const nombreDe = (id) => {
-    const m = miembros.find(x => x.perfiles?.id === id);
-    return m?.perfiles?.nombre || "?";
+  const toggle = async (userId) => {
+    const nueva = encargados.includes(userId) ? encargados.filter((id) => id !== userId) : [...encargados, userId];
+    await onActualizar(paciente.id, nueva);
   };
-  const colorDeEncargado = (id) => { const c = colorMedico(id); return { bg: c + "22", text: c }; };
+  const nombreDe = (id) => {
+    const m = miembros.find((x) => x.perfiles?.id === id);
+    return nombreEtiqueta(id, m?.perfiles?.nombre || (ETIQ.listo && miembros.length ? "Fuera del equipo" : "…"));
+  };
+  const pie = { background: "none", border: "none", color: "var(--primario)", fontSize: "var(--fs-0)", fontWeight: 600, cursor: "pointer", padding: "6px 4px" };
 
   return (
-    <div onClick={(e)=>e.stopPropagation()} style={{marginTop:6}}>
-      <div style={{display:"flex",flexWrap:"wrap",gap:4,alignItems:"center"}}>
-        {encargados.map(id => {
-  const c = colorDeEncargado(id);
-  return (
-    <span key={id} style={{fontSize:"var(--fs-1)",background:c.bg,color:c.text,padding:"3px 9px",borderRadius:10,fontWeight:600}}>
-      {nombreDe(id)}
-    </span>
-  );
-})}
-        <button onClick={()=>setAbierto(!abierto)} style={{fontSize:"var(--fs-3)",background:"var(--fondo-suave)",color:"var(--primario)",border:"0.5px solid var(--borde)",borderRadius:"50%",width:24,height:24,cursor:"pointer",fontWeight:600,display:"flex",alignItems:"center",justifyContent:"center",lineHeight:1,padding:0}}>
+    <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 6 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
+        {encargados.map((id) => <ChipPersona key={id} id={id} nombre={nombreDe(id)} />)}
+        {encargados.length === 0 && paciente.estado !== "alta" && (
+          <span style={{ fontSize: "var(--fs-0)", fontWeight: 600, color: "var(--alerta)", border: "1px dashed var(--alerta-borde)", background: "var(--alerta-bg)", padding: "3px 9px", borderRadius: 12 }}>Sin asignar</span>
+        )}
+        <button onClick={() => setAbierto(!abierto)} aria-label={abierto ? "Cerrar lista de encargados" : "Asignar encargado"} style={{ fontSize: "var(--fs-3)", background: "var(--fondo-suave)", color: "var(--primario)", border: "0.5px solid var(--borde)", borderRadius: "50%", width: 24, height: 24, cursor: "pointer", fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1, padding: 0 }}>
           {abierto ? "×" : "+"}
         </button>
       </div>
       {abierto && (
-        <div style={{marginTop:4,background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:6,padding:"4px",maxHeight:140,overflowY:"auto"}}>
-          {miembros.map(m => {
-            const id = m.perfiles?.id;
-            const asignado = encargados.includes(id);
-            return (
-              <div key={id} onClick={()=>toggle(id)} style={{display:"flex",alignItems:"center",gap:6,padding:"3px 4px",cursor:"pointer",fontSize:"var(--fs-0)",color:"var(--texto)"}}>
-                <span style={{width:14,height:14,borderRadius:3,border:"1px solid var(--borde)",background:asignado?"var(--primario)":"var(--superficie)",color:"var(--texto-inv)",fontSize:"var(--fs-xs)",display:"flex",alignItems:"center",justifyContent:"center"}}>{asignado?"✓":""}</span>
-                {m.perfiles?.nombre}
-              </div>
-            );
-          })}
+        <div onPointerDown={(e) => e.stopPropagation()} style={{ marginTop: 4, background: "var(--superficie)", border: "0.5px solid var(--borde)", borderRadius: 8, padding: 4 }}>
+          <div style={{ maxHeight: 220, overflowY: "auto" }}>
+            {miembrosParaAsignar(miembros, encargados).map((m) => {
+              const id = m.perfiles?.id || m.user_id;
+              const asignado = encargados.includes(id);
+              return (
+                <div key={id} onClick={() => toggle(id)} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 6px", cursor: "pointer", fontSize: "var(--fs-1)", color: "var(--texto)", borderRadius: 6, background: asignado ? "var(--fondo-suave)" : "none" }}>
+                  <span style={{ width: 16, height: 16, borderRadius: 4, flexShrink: 0, border: `2px solid ${colorMedico(id)}`, background: asignado ? colorMedico(id) : "transparent", color: textoSobre(colorMedico(id)), fontSize: 10, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>{asignado ? "✓" : ""}</span>
+                  <span style={{ flex: 1, minWidth: 0 }}>{nombreDe(id)}{id === currentUser.id ? " (tú)" : ""}</span>
+                </div>
+              );
+            })}
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", borderTop: "0.5px solid var(--borde)", marginTop: 4 }}>
+            {onMiEtiqueta && <button type="button" onClick={onMiEtiqueta} style={pie}>🎨 Mi nombre y color</button>}
+            {onOrdenar && <button type="button" onClick={onOrdenar} style={pie}>↕ Ordenar lista</button>}
+          </div>
         </div>
       )}
     </div>
@@ -16827,9 +17773,13 @@ const [loadingPacientes, setLoadingPacientes] = useState(false);
         if (!vivo) return;
         const t = vistos?.tema;
         if (t === "light" || t === "dark") setTema((actual) => (actual === t ? actual : t));
-        const tabsValidos = tabsPorRol(currentUser.rol).map((x) => x[0]);
+        const tabsValidos = tabsPorRol(currentUser.rol, 0, currentUser.rol_clinico).map((x) => x[0]);
         if (vistos?.tab && tabsValidos.includes(vistos.tab)) setTab(vistos.tab);
         if (vistos?.subtab_hospital) setSubTabHospital(vistos.subtab_hospital);
+        const pref = vistos?.equipo_preferido || null;
+        setEquipoPreferido(pref);
+        try { pref ? localStorage.setItem("uro_equipo_preferido", pref) : localStorage.removeItem("uro_equipo_preferido"); } catch {}
+        if (pref) setContexto(pref);
       } catch {}
       finally { if (vivo) prefsRestauradas.current = true; }
     })();
@@ -16846,8 +17796,19 @@ const [loadingPacientes, setLoadingPacientes] = useState(false);
   useEffect(() => { try { localStorage.setItem("uro_subtab_logbook", subTabLogbook); } catch {} }, [subTabLogbook]);
   const [subTabBiblio, setSubTabBiblio] = useState("protocolos");
   const [contexto, setContexto] = useState(() => {
-    try { return localStorage.getItem("uro_contexto") || "personal"; } catch { return "personal"; }
+    try { return localStorage.getItem("uro_equipo_preferido") || localStorage.getItem("uro_contexto") || "personal"; } catch { return "personal"; }
   });
+  // Equipo con que se abre la app. Vive en el perfil (sirve en todos los
+  // dispositivos); localStorage es el espejo para abrir directo en él.
+  const [equipoPreferido, setEquipoPreferido] = useState(() => { try { return localStorage.getItem("uro_equipo_preferido") || null; } catch { return null; } });
+  const fijarEquipoPreferido = (id) => {
+    const nuevo = equipoPreferido === id ? null : id; // volver a tocar la estrella lo quita
+    setEquipoPreferido(nuevo);
+    try { nuevo ? localStorage.setItem("uro_equipo_preferido", nuevo) : localStorage.removeItem("uro_equipo_preferido"); } catch {}
+    if (currentUser?.id) marcarFlagVisto(currentUser.id, "equipo_preferido", nuevo);
+    const nom = id === "personal" ? "Mis pacientes" : (equipos.find((e) => e.id === id)?.nombre || "ese equipo");
+    uroToast(nuevo ? `★ UroSearch se abrirá en ${nom}` : "Sin equipo preferido: se abrirá en el último que usaste");
+  };
   const [submenuOpen, setSubmenuOpen] = useState(false); // desplegable bajo la pestaña activa
   const tabBarRef = useRef(null);
   const swipeRef = useRef(null);   // gesto de deslizamiento lateral entre pestañas
@@ -16880,7 +17841,7 @@ const [loadingPacientes, setLoadingPacientes] = useState(false);
   // Dirección de la transición lateral: compara la posición de la pestaña nueva
   // con la anterior para decidir si entra desde la derecha o desde la izquierda.
   useEffect(() => {
-    const orden = tabsPorRol(currentUser?.rol, 0).map(([id]) => id);
+    const orden = tabsPorRol(currentUser?.rol, 0, currentUser?.rol_clinico).map(([id]) => id);
     const iAnt = orden.indexOf(tabPrevio.current);
     const iNue = orden.indexOf(tab);
     if (iAnt !== -1 && iNue !== -1 && iAnt !== iNue) setDirTab(iNue > iAnt ? -1 : 1);
@@ -17236,6 +18197,8 @@ useEffect(() => {
   }, [messages, loading]);
 
   const isAdmin = currentUser?.rol === "admin";
+  const usuarioClinico = useUsuarioClinico(currentUser);
+  const adminPuro = soloAdministra(currentUser); // sin perfil clínico: solo ve Administración en la barra
   // El registro de uso necesita saber quién y en qué equipo, y cambia al
   // moverse entre contextos.
   useEffect(() => {
@@ -17383,6 +18346,9 @@ const eliminarConv = async (conversacionId) => {
   setConversacionActual(null);
   setPanelConversacionesAbierto(false);
   setTab("chat");
+  // En un computador compartido, el próximo usuario no hereda esta preferencia.
+  setEquipoPreferido(null);
+  try { localStorage.removeItem("uro_equipo_preferido"); } catch {}
   setMenuOpen(false);
   setMapaActual(null);
   setMapaTema("");
@@ -17444,9 +18410,9 @@ const restaurarPerfilOffline = async () => {
       setCurrentUser(cacheado);
       let tabGuardado = null;
       try { tabGuardado = localStorage.getItem("uro_tab"); } catch {}
-      const tabsValidos = tabsPorRol(cacheado.rol).map(t => t[0]);
-      setTab(tabGuardado && tabsValidos.includes(tabGuardado) ? tabGuardado : (cacheado.rol === "admin" ? "admin" : "chat"));
-      if (cacheado.rol !== "admin") {
+      const tabsValidos = tabsPorRol(cacheado.rol, 0, cacheado.rol_clinico).map(t => t[0]);
+      setTab(tabGuardado && tabsValidos.includes(tabGuardado) ? tabGuardado : (soloAdministra(cacheado) ? "admin" : "chat"));
+      if (!soloAdministra(cacheado)) {
         setConversacionActual(null);
         setMessages([{ role: "assistant", content: saludoUros(cacheado.nombre) }]);
       }
@@ -17491,9 +18457,9 @@ const cargarPerfil = async (sessionData) => {
       setCurrentUser(cacheado);
       let tabGuardado = null;
       try { tabGuardado = localStorage.getItem("uro_tab"); } catch {}
-      const tabsValidos = tabsPorRol(cacheado.rol).map(t => t[0]);
-      setTab(tabGuardado && tabsValidos.includes(tabGuardado) ? tabGuardado : (cacheado.rol === "admin" ? "admin" : "chat"));
-      if (cacheado.rol !== "admin") {
+      const tabsValidos = tabsPorRol(cacheado.rol, 0, cacheado.rol_clinico).map(t => t[0]);
+      setTab(tabGuardado && tabsValidos.includes(tabGuardado) ? tabGuardado : (soloAdministra(cacheado) ? "admin" : "chat"));
+      if (!soloAdministra(cacheado)) {
         setConversacionActual(null);
         setMessages([{ role: "assistant", content: saludoUros(cacheado.nombre) }]);
       }
@@ -17538,6 +18504,16 @@ const cargarPerfil = async (sessionData) => {
     return;
   }
   
+  // Perfil clínico del administrador: se lee aparte para no depender de las
+  // columnas que devuelva getPerfil. Sin la migración, queda como antes.
+  let rolClinico = perfil.rol_clinico || null;
+  if (perfil.rol === "admin" && !rolClinico) {
+    try {
+      const { data } = await supabase.from("perfiles").select("rol_clinico").eq("id", perfil.id).maybeSingle();
+      rolClinico = data?.rol_clinico || null;
+    } catch {}
+  }
+
   // Adaptar el perfil al formato que espera el resto del código
   const userAdaptado = {
   id: perfil.id,
@@ -17545,6 +18521,7 @@ const cargarPerfil = async (sessionData) => {
   correo: perfil.correo,
   especialidad: perfil.especialidad,
   rol: perfil.rol,
+  rol_clinico: rolClinico,
   estado: perfil.estado,
 };
   
@@ -17554,17 +18531,17 @@ const cargarPerfil = async (sessionData) => {
   try { guardarSnapshot("perfil:ultimo", userAdaptado); } catch {}
   let tabGuardado = null;
   try { tabGuardado = localStorage.getItem("uro_tab"); } catch {}
-  const tabsValidos = tabsPorRol(perfil.rol).map(t => t[0]);
+  const tabsValidos = tabsPorRol(perfil.rol, 0, rolClinico).map(t => t[0]);
   if (tabGuardado && tabsValidos.includes(tabGuardado)) {
     setTab(tabGuardado);
   } else {
-    setTab(perfil.rol === "admin" ? "admin" : "chat");
+    setTab(soloAdministra(userAdaptado) ? "admin" : "chat");
   }
 
   // Mostrar el saludo de Uros DE INMEDIATO (antes de las cargas pesadas de
   // Supabase). Así aparece al instante y no queda un hueco en el que el usuario
   // pueda escribir sobre un chat vacío que luego se sobrescribe.
-  if (perfil.rol !== "admin") {
+  if (!soloAdministra(userAdaptado)) {
     setConversacionActual(null);
     setMessages([{ role:"assistant", content:saludoUros(perfil.nombre) }]);
   }
@@ -18063,13 +19040,13 @@ if (!currentUser) {
   );
 }
 
-  const tabsRol = tabsPorRol(currentUser.rol, pendientesCount);
+  const tabsRol = tabsPorRol(currentUser.rol, pendientesCount, currentUser.rol_clinico);
   const idsRol = tabsRol.map(([id]) => id);
   const tabsBase = tabsRol.filter(([id]) => !fnOculta(config, "tab:" + id));
   // Secciones huérfanas (su pestaña está apagada pero ellas siguen activas) → pestaña propia
   const tabsPromovidas = Object.entries(SUBFUNCIONES_PROMOVIBLES)
     .filter(([id, d]) => idsRol.includes(d.padre) && fnOculta(config, "tab:" + d.padre) && !fnOculta(config, id))
-    .filter(([id]) => !(id === "hosp:prescripciones" && !(currentUser.rol === "urologo" || currentUser.rol === "residente")))
+    .filter(([id]) => !(id === "hosp:prescripciones" && !["urologo", "residente"].includes(rolEfectivo(currentUser))))
     .map(([id, d]) => [id, d.label]);
   const tabs = [...tabsBase, ...tabsPromovidas];
   // El admin solo tiene "Administración" en la barra y navega al resto desde el
@@ -18158,7 +19135,7 @@ if (!currentUser) {
   };
 
   // ─── Contenido del submenú que se despliega al volver a tocar la pestaña activa ───
-  const esUrologo = currentUser.rol === "urologo" || currentUser.rol === "residente";
+  const esUrologo = ["urologo", "residente"].includes(rolEfectivo(currentUser));
   const accion = (nombre) => { try { window.dispatchEvent(new CustomEvent("uro-submenu-accion", { detail: { tab, accion: nombre } })); } catch {} };
   const equipoActualNombre = contexto !== "personal" ? (equipos.find(e => e.id === contexto)?.nombre || "Equipo") : "Mis pacientes";
 
@@ -18173,7 +19150,7 @@ if (!currentUser) {
         ["comites", "🎗️ Comités"],
         ...(!fnOculta(config, "hosp:interconsultas") ? [["interconsultas", "📄 Interconsultas"]] : []),
         ...(!fnOculta(config, "hosp:seguimiento") ? [["seguimiento", "🔄 Seguimiento"]] : []),
-        ...(esUrologo && !fnOculta(config, "hosp:prescripciones") ? [["prescripciones", "💊 Recetas"]] : []),
+        ...(esUrologo && !fnOculta(config, "hosp:prescripciones") ? [["prescripciones", "💊 Recetas y certificados"]] : []),
         ...(!fnOculta(config, "hosp:notas") ? [["notas", "🗒️ Notas"]] : []),
       ],
       activo: subTabHospital,
@@ -18352,7 +19329,7 @@ if (!currentUser) {
             <button key={id} data-tour={"tab-"+id} onClick={() => {
               if (tab === id) setSubmenuOpen(o => !o); // 2º toque: despliega las secciones
               else { setTab(id); setSubmenuOpen(false); }
-            }} style={{flex:"1 1 0",minWidth:0,padding:"12px 4px",fontSize:"var(--fs-1)",fontWeight:tab===id?600:500,background:"transparent",border:"none",borderBottom:tab===id?"3px solid var(--primario)":"3px solid transparent",color:tab===id?"var(--primario)":"var(--texto-sec)",cursor:"pointer",whiteSpace:"nowrap",letterSpacing:"-0.2px",display:"flex",alignItems:"center",justifyContent:"center",gap:6}}>
+            }} style={{flex:"1 1 0",minWidth:0,padding:appMovil&&tabs.length>4?"8px 1px 7px":"12px 4px",fontSize:appMovil&&tabs.length>4?"var(--fs-0)":"var(--fs-1)",fontWeight:tab===id?600:500,background:"transparent",border:"none",borderBottom:tab===id?"3px solid var(--primario)":"3px solid transparent",color:tab===id?"var(--primario)":"var(--texto-sec)",cursor:"pointer",whiteSpace:"nowrap",letterSpacing:"-0.2px",display:"flex",flexDirection:appMovil&&tabs.length>4?"column":"row",alignItems:"center",justifyContent:"center",gap:appMovil&&tabs.length>4?3:6}}>
               <IconoTab tipo={id} activo={tab===id}/>
               {label}{tab===id && submenu ? (submenuOpen ? " ▴" : " ▾") : ""}
             </button>
@@ -18402,14 +19379,19 @@ if (!currentUser) {
                 {submenu.contexto.opciones.map(([id,label]) => {
                   const activo = submenu.contexto.actual === id;
                   const ico = _icoDeLabel(label);
+                  const pref = equipoPreferido === id;
                   return (
-                    <button key={id} onClick={()=>{ submenu.contexto.elegir(id); setSubmenuOpen(false); }} style={{padding:"10px 12px",fontSize:"var(--fs-2)",textAlign:"left",background:activo?"var(--fondo-suave)":"none",border:"none",color:activo?"var(--primario)":"var(--texto-sec)",borderRadius:8,cursor:"pointer",fontWeight:activo?700:500,display:"flex",alignItems:"center",gap:10}}>
+                    <div key={id} style={{display:"flex",alignItems:"center"}}>
+                    <button onClick={()=>{ submenu.contexto.elegir(id); setSubmenuOpen(false); }} style={{flex:1,minWidth:0,padding:"10px 12px",fontSize:"var(--fs-2)",textAlign:"left",background:activo?"var(--fondo-suave)":"none",border:"none",color:activo?"var(--primario)":"var(--texto-sec)",borderRadius:8,cursor:"pointer",fontWeight:activo?700:500,display:"flex",alignItems:"center",gap:10}}>
                       {ico ? <Ico name={ico} size={17}/> : null}
                       <span style={{flex:1}}>{ico ? _soloTexto(label) : label}</span>
                       {activo ? <span style={{color:"var(--primario)"}}>✓</span> : null}
                     </button>
+                    <button onClick={()=>fijarEquipoPreferido(id)} aria-pressed={pref} aria-label={pref ? "Quitar como equipo preferido" : "Abrir siempre en este equipo"} title={pref ? "Quitar como equipo preferido" : "Abrir siempre en este equipo"} style={{flexShrink:0,width:40,height:38,background:"none",border:"none",cursor:"pointer",fontSize:19,lineHeight:1,color:pref?"#eab308":"var(--texto-ter)"}}>{pref ? "★" : "☆"}</button>
+                    </div>
                   );
                 })}
+                <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",padding:"4px 12px 8px"}}>★ La app se abre en ese equipo.</div>
               </>
             )}
           </div>
@@ -18419,15 +19401,15 @@ if (!currentUser) {
       <div onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onScrollCapture={onScrollContenido} style={{flex:1,display:"flex",flexDirection:"column",minHeight:0,overflow:"hidden"}}>
       <div key={tab} style={{flex:1,display:"flex",flexDirection:"column",minHeight:0,animation:`uro-slide-${dirTab < 0 ? "izq" : "der"} .24s cubic-bezier(.22,.8,.3,1)`}}>
       <ErrorBoundary compacto seccion={tab} onVolver={() => setTab("chat")}>
-      {tab==="admin" && isAdmin && <AdminPanel/>}
-      {tab==="logbook" && <LogbookPanel currentUser={currentUser} equipos={equipos} vista={subTabLogbook} setVista={setSubTabLogbook}/>}
+      {tab==="admin" && isAdmin && <AdminPanel currentUser={currentUser} setCurrentUser={setCurrentUser}/>}
+      {tab==="logbook" && <LogbookPanel currentUser={usuarioClinico} equipos={equipos} vista={subTabLogbook} setVista={setSubTabLogbook}/>}
       {(tab==="hospital" || promovida?.padre==="hospital") && <HospitalPanel pacientes={pacientes} setPacientes={setPacientes} currentUser={currentUser} tablaCirugias={tablaCirugias} setTablaCirugias={setTablaCirugias} misServiciosLista={misServiciosLista} setMisServiciosLista={setMisServiciosLista} loadingPacientes={loadingPacientes} setLoadingPacientes={setLoadingPacientes} loadingCirugias={loadingCirugias} setLoadingCirugias={setLoadingCirugias} loadingPendientes={loadingPendientes} setLoadingPendientes={setLoadingPendientes} pendientes={pendientes} setPendientes={setPendientes} equipos={equipos} setEquipos={setEquipos} invitacionesPendientes={invitacionesPendientes} setInvitacionesPendientes={setInvitacionesPendientes} users={users} subTab={promovida?.padre==="hospital" ? promovida.sub : subTabHospital} setSubTab={promovida?.padre==="hospital" ? (()=>{}) : setSubTabHospital} contexto={contexto} setContexto={setContexto} ingresoPrefill={ingresoPrefill} setIngresoPrefill={setIngresoPrefill}/>}
       {(tab==="conocimiento" || promovida?.padre==="conocimiento") && <ConocimientoHub conocimiento={conocimiento} setConocimiento={setConocimiento} isAdmin={isAdmin} currentUser={currentUser} videos={videos} setVideos={setVideos} setPlayingVideo={setPlayingVideo} imagenesChat={imagenesChat} setImagenesChat={setImagenesChat} mapaTema={mapaTema} setMapaTema={setMapaTema} mapaActual={mapaActual} setMapaActual={setMapaActual} mapaLoading={mapaLoading} generarMapa={generarMapa} topicOpen={topicOpen} setTopicOpen={setTopicOpen} mapasGuardados={mapasGuardados} onGuardarMapa={handleGuardarMapa} onEliminarMapa={handleEliminarMapa} onCargarMapaGuardado={cargarMapaGuardado} guardandoMapa={guardandoMapa} subTab={promovida?.padre==="conocimiento" ? promovida.sub : subTabBiblio} setSubTab={promovida?.padre==="conocimiento" ? (()=>{}) : setSubTabBiblio}/>}
       {tab==="videos" && <VideoLibrary videos={videos} setVideos={setVideos} isAdmin={isAdmin} setPlayingVideo={setPlayingVideo}/>}
 
       {tab==="chat" && (
   <div style={{display:"flex",flexDirection:"column",flex:1,minHeight:0, position:"relative"}}>
-    {panelConversacionesAbierto && currentUser?.rol !== "admin" && (
+    {panelConversacionesAbierto && !adminPuro && (
       <PanelConversaciones
         conversaciones={conversaciones}
         conversacionActual={conversacionActual}
@@ -18438,7 +19420,7 @@ if (!currentUser) {
       />
     )}
           {/* Barra superior con botón de conversaciones */}
-{!isAdmin && (
+{!adminPuro && (
   <div style={{padding:"8px 12px", borderBottom:"0.5px solid var(--fondo)", display:"flex", alignItems:"center", justifyContent:"space-between", background:"var(--fondo-suave)"}}>
     <button 
       onClick={() => setPanelConversacionesAbierto(!panelConversacionesAbierto)}
@@ -18484,13 +19466,13 @@ if (!currentUser) {
   )}
 {!loadingConversaciones && messages.length === 0 && isAdmin && <div style={{textAlign:"center",padding:"32px 16px",color:"var(--texto-ter)",fontSize:"var(--fs-2)",lineHeight:1.6}}><Uros expresion="hola" size={96} style={{margin:"0 auto 12px"}}/>Como admin puedes usar el chat. Escribe una consulta.<ChipsSugeridas onPick={(q) => sendMsg(q)} disabled={loading} /></div>}
 
-{!loadingConversaciones && messages.length === 1 && messages[0].role === "assistant" && !isAdmin && (
+{!loadingConversaciones && messages.length === 1 && messages[0].role === "assistant" && !adminPuro && (
   <PortadaChat nombre={currentUser?.nombre} onPregunta={(q)=>sendMsg(q)} />
 )}
 
 {!loadingConversaciones && messages.map((m,i) => {
   // En la portada el saludo va dentro de PortadaChat, no como burbuja duplicada
-  const esPortada = messages.length === 1 && messages[0].role === "assistant" && !isAdmin;
+  const esPortada = messages.length === 1 && messages[0].role === "assistant" && !adminPuro;
   if (esPortada && i === 0) return null;
   const conFeedback = m.role === "assistant" && !m.streaming && i > 0; // el saludo inicial no se evalúa
   return (
@@ -18553,7 +19535,7 @@ if (!currentUser) {
 
       {playingVideo && <VideoPlayer video={playingVideo} onClose={()=>setPlayingVideo(null)}/>}
 
-      {tutorialOpen && <TutorialTour rol={currentUser?.rol} onGoToTab={setTab} onClose={cerrarTutorial}/>}
+      {tutorialOpen && <TutorialTour rol={rolEfectivo(currentUser)} onGoToTab={setTab} onClose={cerrarTutorial}/>}
       {perfilOpen && <PerfilModal currentUser={currentUser} setCurrentUser={setCurrentUser} onClose={()=>setPerfilOpen(false)}/>}
       {configOpen && <ConfigModal onClose={()=>setConfigOpen(false)} currentUser={currentUser}/>}
       {equiposOpen && (
@@ -18563,7 +19545,7 @@ if (!currentUser) {
               <div style={{fontSize:18,fontWeight:700,color:"var(--texto)"}}>🤝 Equipos</div>
               <button onClick={()=>setEquiposOpen(false)} style={{background:"none",border:"none",fontSize:20,color:"var(--texto-ter)",cursor:"pointer",lineHeight:1}}>✕</button>
             </div>
-            <EquiposPanel equipos={equipos} setEquipos={setEquipos} invitacionesPendientes={invitacionesPendientes} setInvitacionesPendientes={setInvitacionesPendientes} currentUser={currentUser} onCerrar={()=>setEquiposOpen(false)}/>
+            <EquiposPanel equipos={equipos} setEquipos={setEquipos} invitacionesPendientes={invitacionesPendientes} setInvitacionesPendientes={setInvitacionesPendientes} currentUser={currentUser} onCerrar={()=>setEquiposOpen(false)} equipoPreferido={equipoPreferido} onPreferir={fijarEquipoPreferido}/>
           </div>
         </div>
       )}
