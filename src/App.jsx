@@ -31,6 +31,7 @@ import SeguimientoPanel, { resumenSeguimientoParaIA } from "./SeguimientoPanel";
 import { activarPush, desactivarPush, pushActivo, pushSoportado, esIOS, estaInstalada } from "./push";
 import { guardarSnapshot, leerSnapshot } from "./offlineCache";
 import { Ico } from "./iconos";
+import CateteresPanel, { AvisoCateter, IcoCateter, useCateteresVencidos } from "./CateteresPanel";
 import { encolar, procesarCola, pendientesCount } from "./offlineQueue";
 
 // ============================================================
@@ -495,9 +496,12 @@ async function comprimirImagenPac(file, maxDim = 1568, calidad = 0.85) {
   canvas.width = Math.max(1, Math.round(img.width * escala));
   canvas.height = Math.max(1, Math.round(img.height * escala));
   canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-  URL.revokeObjectURL(img.src);
-  const dataUrl = canvas.toDataURL("image/jpeg", calidad);
-  return dataUrl.split(",")[1];
+  const b64 = canvas.toDataURL("image/jpeg", calidad).split(",")[1];
+  // Una foto de celular ocupa unos 50 MB de memoria una vez abierta. Se suelta
+  // aquí mismo: esperando al recolector se juntaban las de toda la tanda.
+  URL.revokeObjectURL(img.src); img.src = ""; canvas.width = canvas.height = 0;
+  if (!b64) throw new Error("El teléfono se quedó sin memoria al preparar la foto. Cierra otras aplicaciones y vuelve a intentarlo.");
+  return b64;
 }
 
 // Convierte lo que el usuario suba —foto o PDF— en JPEG base64 CRUDO (sin el
@@ -520,6 +524,7 @@ async function archivoAImagenesB64(file, maxPaginas = 5) {
     canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
     await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
     salida.push(canvas.toDataURL("image/jpeg", 0.85).split(",")[1]);
+    canvas.width = canvas.height = 0;   // se libera antes de la página siguiente
   }
   return salida;
 }
@@ -1596,6 +1601,7 @@ const FUNCIONES_CONFIGURABLES = [
     ["hosp:prescripciones", "💊 Recetas y certificados"],
     ["hosp:interconsultas", "📄 Interconsultas"],
     ["hosp:seguimiento", "🔄 Seguimiento"],
+    ["hosp:cateteres", "Catéteres"],
   ]},
   { grupo: "Biblioteca", items: [
     ["biblio:protocolos", "📘 Protocolos"],
@@ -4291,7 +4297,7 @@ const PRESET_MAPS = {
   ]}
 };
 
-const VERSION = "v3.8.0";
+const VERSION = "v3.9.0";
 
 // ─── Registro de uso ──────────────────────────────────────────────
 // Mide qué funciones se usan de verdad. Antes la actividad se infería de las
@@ -9833,6 +9839,7 @@ function HospitalPanel({ pacientes, setPacientes, currentUser, tablaCirugias, se
       {subTab === "ingresos" && <IngresosPanel currentUser={currentUser} contexto={contexto}/>}
       {subTab === "comites" && <ComitesPanel currentUser={currentUser} contexto={contexto}/>}
       {subTab === "seguimiento" && <SeguimientoPanel currentUser={usuarioClinico} contexto={contexto}/>}
+      {subTab === "cateteres" && <CateteresPanel currentUser={usuarioClinico} contexto={contexto} equipos={equipos} soloLectura={soloLectura}/>}
     </div>
   );
 }
@@ -13273,7 +13280,12 @@ function ProtocoloPacienteModal({ paciente, protocolos, currentUser, onClose }) 
       const fechaProto = ((proto?.texto || "").match(/\((\d{4}-\d{2}-\d{2})\)/) || [])[1];
       const cand = (r.registros || []).filter((reg) => reg.foto_path).map((reg) => {
         const s = tk(reg.iniciales); let c = 0; nom.forEach((t) => { if (s.has(t)) c++; });
-        if (fechaProto && reg.fecha === fechaProto) c += 2;
+        // La fecha solo desempata. Sumaba puntos por sí sola, y con dos operados
+        // el mismo día podía abrir el protocolo del otro paciente.
+        const rutA = _normRut(paciente.rut), rutB = _normRut(reg.rut);
+        if (rutA && rutB) c = rutA === rutB ? 10 : 0;
+        else if (c < 2 || c < Math.min(nom.size, s.size)) c = 0;
+        if (c && fechaProto && reg.fecha === fechaProto) c += 2;
         return { reg, c };
       }).filter((x) => x.c >= 2).sort((a, b) => b.c - a.c || String(b.reg.fecha || "").localeCompare(String(a.reg.fecha || "")));
       if (!cand.length) { uroToast("No encontré la foto de este protocolo en tu logbook (solo se puede abrir la foto de registros propios)."); return; }
@@ -14632,7 +14644,7 @@ const cargarMiembrosEquipo = async () => {
       // La hoja de ingreso queda también como imagen de la ficha.
       const nAdj = await adjuntarImagenesPaciente(result.paciente.id, currentUser.id, b64s);
       window.dispatchEvent(new CustomEvent("uro-imagenes-paciente", { detail: { pacienteId: result.paciente.id } }));
-      const sufijo = nAdj ? ` y ${nAdj} imagen${nAdj === 1 ? "" : "es"} adjunta${nAdj === 1 ? "" : "s"} en la ficha` : "";
+      const sufijo = nAdj ? ` y ${nAdj} ${nAdj === 1 ? "imagen" : "imágenes"} adjunta${nAdj === 1 ? "" : "s"} en la ficha` : "";
       if (enFicha) setExtraccionMsg(`✓ Ingreso agregado a la historia desde la foto${sufijo}.`);
       else uroToast(`✓ Ingreso agregado a la historia de ${result.paciente.iniciales || "el paciente"}${sufijo}.`);
     } catch (err) {
@@ -14688,7 +14700,7 @@ const cargarMiembrosEquipo = async () => {
     if (adjuntarFotoIngreso && fotosIngresoPendientes.length) {
       const fotos = fotosIngresoPendientes;
       adjuntarImagenesPaciente(result.paciente.id, currentUser.id, fotos).then((n) => {
-        if (n) uroToast(`📎 ${n} imagen${n === 1 ? "" : "es"} del ingreso adjunta${n === 1 ? "" : "s"} a la ficha de ${result.paciente.iniciales}`);
+        if (n) uroToast(`📎 ${n} ${n === 1 ? "imagen" : "imágenes"} del ingreso adjunta${n === 1 ? "" : "s"} a la ficha de ${result.paciente.iniciales}`);
       });
     }
     setFotosIngresoPendientes([]);
@@ -15422,7 +15434,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,fontSize:"var(--fs-1)",padding:"8px 10px",marginBottom:12,borderRadius:8,background:"var(--fondo-suave)",border:"0.5px solid var(--borde)",color:"var(--texto)"}}>
             <label style={{display:"flex",alignItems:"center",gap:8,cursor:"pointer"}}>
               <input type="checkbox" checked={adjuntarFotoIngreso} onChange={e=>setAdjuntarFotoIngreso(e.target.checked)} style={{width:16,height:16}}/>
-              📎 Adjuntar {fotosIngresoPendientes.length} imagen{fotosIngresoPendientes.length===1?"":"es"} del ingreso a la ficha
+              📎 Adjuntar {fotosIngresoPendientes.length} {fotosIngresoPendientes.length===1?"imagen":"imágenes"} del ingreso a la ficha
             </label>
             <button onClick={()=>setFotosIngresoPendientes([])} style={{background:"none",border:"none",color:"var(--texto-ter)",cursor:"pointer",fontSize:"var(--fs-0)"}}>Quitar</button>
           </div>
@@ -15770,6 +15782,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
       <div style={{fontSize:"var(--fs-2)",color:"var(--texto)",marginTop:8,padding:"10px 12px",background:"var(--fondo-suave)",borderRadius:6}}>
         <strong>Diagnóstico:</strong> {seleccionado.diagnostico}
       </div>
+      <AvisoCateter paciente={seleccionado} currentUser={currentUser} contexto={seleccionado.equipo_id || "personal"} soloLectura={soloLectura}/>
       {/* Estado clínico */}
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginTop:6,padding:"10px 12px",background:"var(--fondo-suave)",borderRadius:6}}>
         <span style={{fontSize:"var(--fs-2)",color:"var(--texto)",fontWeight:600}}>Estado del paciente</span>
@@ -17798,6 +17811,7 @@ const [loadingPacientes, setLoadingPacientes] = useState(false);
   const [contexto, setContexto] = useState(() => {
     try { return localStorage.getItem("uro_equipo_preferido") || localStorage.getItem("uro_contexto") || "personal"; } catch { return "personal"; }
   });
+  const cateteresVencidos = useCateteresVencidos(currentUser?.id, contexto, tab === "hospital" && !fnOculta(config, "hosp:cateteres"));
   // Equipo con que se abre la app. Vive en el perfil (sirve en todos los
   // dispositivos); localStorage es el espejo para abrir directo en él.
   const [equipoPreferido, setEquipoPreferido] = useState(() => { try { return localStorage.getItem("uro_equipo_preferido") || null; } catch { return null; } });
@@ -17852,7 +17866,7 @@ const [loadingPacientes, setLoadingPacientes] = useState(false);
   useEffect(() => {
     const h = (e) => {
       const s = e.detail?.subtab;
-      if (["pacientes", "tabla", "notas", "prescripciones", "interconsultas", "seguimiento", "ingresos", "comites"].includes(s)) setSubTabHospital(s);
+      if (["pacientes", "tabla", "notas", "prescripciones", "interconsultas", "seguimiento", "cateteres", "ingresos", "comites"].includes(s)) setSubTabHospital(s);
       if (["cirugias", "videos", "preguntas", "medicamentos", "scores", "documentos", "mapas"].includes(s)) setSubTabBiblio(s);
     };
     window.addEventListener("uro-tour-subtab", h);
@@ -17865,6 +17879,7 @@ const [loadingPacientes, setLoadingPacientes] = useState(false);
         (subTabHospital === "notas" && fnOculta(config, "hosp:notas")) ||
         (subTabHospital === "prescripciones" && fnOculta(config, "hosp:prescripciones")) ||
         (subTabHospital === "interconsultas" && fnOculta(config, "hosp:interconsultas")) ||
+        (subTabHospital === "cateteres" && fnOculta(config, "hosp:cateteres")) ||
         (subTabHospital === "seguimiento" && fnOculta(config, "hosp:seguimiento"))) setSubTabHospital("pacientes");
     if ((subTabBiblio === "videos" && fnOculta(config, "biblio:videos")) ||
         (subTabBiblio === "preguntas" && fnOculta(config, "biblio:preguntas")) ||
@@ -19150,6 +19165,7 @@ if (!currentUser) {
         ["comites", "🎗️ Comités"],
         ...(!fnOculta(config, "hosp:interconsultas") ? [["interconsultas", "📄 Interconsultas"]] : []),
         ...(!fnOculta(config, "hosp:seguimiento") ? [["seguimiento", "🔄 Seguimiento"]] : []),
+        ...(!fnOculta(config, "hosp:cateteres") ? [["cateteres", "Catéteres", cateteresVencidos]] : []),
         ...(esUrologo && !fnOculta(config, "hosp:prescripciones") ? [["prescripciones", "💊 Recetas y certificados"]] : []),
         ...(!fnOculta(config, "hosp:notas") ? [["notas", "🗒️ Notas"]] : []),
       ],
@@ -19351,13 +19367,14 @@ if (!currentUser) {
             display:"flex", flexDirection:"column", gap:2,
           }}>
             <div style={{fontSize:"var(--fs-xs)",fontWeight:700,color:"var(--texto-ter)",textTransform:"uppercase",letterSpacing:0.4,padding:"6px 10px 4px"}}>{submenu.titulo}</div>
-            {submenu.secciones.map(([id,label]) => {
+            {submenu.secciones.map(([id,label,alertas]) => {
               const activo = submenu.activo === id;
               const ico = ICONO_SUBTAB[id];
               return (
                 <button key={id} onClick={()=>{ submenu.elegir(id); setSubmenuOpen(false); }} style={{padding:"11px 12px",fontSize:"var(--fs-2)",textAlign:"left",background:activo?"var(--fondo-suave)":"none",border:"none",color:activo?"var(--primario)":"var(--texto)",borderRadius:8,cursor:"pointer",fontWeight:activo?700:500,display:"flex",alignItems:"center",gap:10}}>
-                  {ico ? <Ico name={ico} size={18}/> : null}
+                  {id === "cateteres" ? <IcoCateter size={18}/> : ico ? <Ico name={ico} size={18}/> : null}
                   <span style={{flex:1}}>{ico ? _soloTexto(label) : label}</span>
+                  {alertas > 0 ? <span style={{fontSize:"var(--fs-0)",fontWeight:700,color:"var(--peligro)",background:"var(--peligro-bg)",borderRadius:9,padding:"2px 8px"}}>{alertas} vencido{alertas === 1 ? "" : "s"}</span> : null}
                   {activo ? <span style={{color:"var(--primario)"}}>✓</span> : null}
                 </button>
               );
@@ -19402,7 +19419,7 @@ if (!currentUser) {
       <div key={tab} style={{flex:1,display:"flex",flexDirection:"column",minHeight:0,animation:`uro-slide-${dirTab < 0 ? "izq" : "der"} .24s cubic-bezier(.22,.8,.3,1)`}}>
       <ErrorBoundary compacto seccion={tab} onVolver={() => setTab("chat")}>
       {tab==="admin" && isAdmin && <AdminPanel currentUser={currentUser} setCurrentUser={setCurrentUser}/>}
-      {tab==="logbook" && <LogbookPanel currentUser={usuarioClinico} equipos={equipos} vista={subTabLogbook} setVista={setSubTabLogbook}/>}
+      {tab==="logbook" && <LogbookPanel currentUser={usuarioClinico} equipos={equipos} contexto={contexto} vista={subTabLogbook} setVista={setSubTabLogbook}/>}
       {(tab==="hospital" || promovida?.padre==="hospital") && <HospitalPanel pacientes={pacientes} setPacientes={setPacientes} currentUser={currentUser} tablaCirugias={tablaCirugias} setTablaCirugias={setTablaCirugias} misServiciosLista={misServiciosLista} setMisServiciosLista={setMisServiciosLista} loadingPacientes={loadingPacientes} setLoadingPacientes={setLoadingPacientes} loadingCirugias={loadingCirugias} setLoadingCirugias={setLoadingCirugias} loadingPendientes={loadingPendientes} setLoadingPendientes={setLoadingPendientes} pendientes={pendientes} setPendientes={setPendientes} equipos={equipos} setEquipos={setEquipos} invitacionesPendientes={invitacionesPendientes} setInvitacionesPendientes={setInvitacionesPendientes} users={users} subTab={promovida?.padre==="hospital" ? promovida.sub : subTabHospital} setSubTab={promovida?.padre==="hospital" ? (()=>{}) : setSubTabHospital} contexto={contexto} setContexto={setContexto} ingresoPrefill={ingresoPrefill} setIngresoPrefill={setIngresoPrefill}/>}
       {(tab==="conocimiento" || promovida?.padre==="conocimiento") && <ConocimientoHub conocimiento={conocimiento} setConocimiento={setConocimiento} isAdmin={isAdmin} currentUser={currentUser} videos={videos} setVideos={setVideos} setPlayingVideo={setPlayingVideo} imagenesChat={imagenesChat} setImagenesChat={setImagenesChat} mapaTema={mapaTema} setMapaTema={setMapaTema} mapaActual={mapaActual} setMapaActual={setMapaActual} mapaLoading={mapaLoading} generarMapa={generarMapa} topicOpen={topicOpen} setTopicOpen={setTopicOpen} mapasGuardados={mapasGuardados} onGuardarMapa={handleGuardarMapa} onEliminarMapa={handleEliminarMapa} onCargarMapaGuardado={cargarMapaGuardado} guardandoMapa={guardandoMapa} subTab={promovida?.padre==="conocimiento" ? promovida.sub : subTabBiblio} setSubTab={promovida?.padre==="conocimiento" ? (()=>{}) : setSubTabBiblio}/>}
       {tab==="videos" && <VideoLibrary videos={videos} setVideos={setVideos} isAdmin={isAdmin} setPlayingVideo={setPlayingVideo}/>}

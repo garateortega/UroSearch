@@ -13,6 +13,7 @@ import {
 } from "./logbook";
 import { supabase } from "./supabase";
 import { uroToast, uroConfirm } from "./ui";
+import { proponerDesdeCirugia } from "./cateteres";
 
 // Token para la Edge Function de IA: usa la sesión del usuario (la función
 // valida que el usuario exista y esté aprobado antes de llamar a Anthropic).
@@ -257,19 +258,7 @@ async function leerDupIgnServidor(userId) {
     return null;   // sin red o sin la columna: se sigue con el espejo local
   }
 }
-async function guardarDupIgnServidor(userId, lista) {
-  try {
-    // Relee antes de escribir para no pisar flags guardados por otro dispositivo.
-    const { data } = await supabase.from("perfiles").select("onboarding_visto").eq("id", userId).single();
-    const previos = data?.onboarding_visto || {};
-    const { error } = await supabase.from("perfiles")
-      .update({ onboarding_visto: { ...previos, [CLAVE_DUP_SERVIDOR]: lista.slice(-300) } })
-      .eq("id", userId);
-    if (error) throw error;
-  } catch (e) {
-    console.warn("[UroSearch] no se pudo guardar el descarte de duplicados:", e?.message || e);
-  }
-}
+const guardarDupIgnServidor = (userId, lista) => guardarEnPerfil(userId, CLAVE_DUP_SERVIDOR, lista.slice(-300));
 
 // Fecha ISO (YYYY-MM-DD) → dd/mm/aaaa. Cualquier otro formato pasa tal cual.
 const fFecha = (f) => { const m = String(f || "").slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? `${m[3]}/${m[2]}/${m[1]}` : (f || "—"); };
@@ -305,8 +294,17 @@ const LABEL_MOMENTO = { intraoperatoria: "Intraoperatoria", postoperatoria: "Pos
 const esIntra = (r) => !!r.complicacion && (r.momento_complicacion || "intraoperatoria") !== "postoperatoria";
 const esPost = (r) => !!r.complicacion && ["postoperatoria", "ambas"].includes(r.momento_complicacion || "intraoperatoria");
 
+// Fecha de hoy en hora local. toISOString() entrega UTC: desde las 21:00 (o las
+// 20:00 en invierno) proponía la fecha de mañana.
+function hoyLocal() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+// La fecha se pone al abrir el formulario. Antes quedaba fija al cargar la app,
+// y quien la dejaba abierta de un día para otro registraba con la fecha de ayer.
+const registroVacio = () => ({ ...REGISTRO_VACIO, fecha: hoyLocal() });
 const REGISTRO_VACIO = {
-  fecha: new Date().toISOString().slice(0, 10),
+  fecha: "",
   iniciales: "", ficha_clinica: "", rut: "", edad: "", sexo: "", diagnostico_pre: "", diagnostico_post: "",
   procedimiento: "", intervencion: "", categoria: "", lateralidad: "", rol: "cirujano", lugar: "pabellon",
   cirujano: "", ayudantes: "", anestesia: "", hora_inicio: "", hora_termino: "",
@@ -337,9 +335,11 @@ async function comprimirImagen(file, maxDim = 1568, calidad = 0.85) {
   canvas.width = Math.max(1, Math.round(img.width * escala));
   canvas.height = Math.max(1, Math.round(img.height * escala));
   canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-  URL.revokeObjectURL(img.src);
   const dataUrl = canvas.toDataURL("image/jpeg", calidad);
   const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", calidad));
+  // La foto abierta ocupa unos 50 MB de memoria del teléfono: se suelta aquí mismo.
+  URL.revokeObjectURL(img.src); img.src = ""; canvas.width = canvas.height = 0;
+  if (!blob) throw new Error("El teléfono se quedó sin memoria al preparar la foto. Cierra otras aplicaciones y vuelve a intentarlo.");
   return { base64: dataUrl.split(",")[1], dataUrl, blob, mime: "image/jpeg" };
 }
 
@@ -582,6 +582,245 @@ function BarrasHorizontales({ items, color = "var(--primario)", onItem }) {
   );
 }
 
+// ─── Agrupación hecha a mano ──────────────────────────────────────
+// Dos niveles, y ninguno toca los registros:
+//   alias:   { "grupo detectado": "nombre definitivo" }   → unir o renombrar grupos
+//   movidos: { "nombre escrito":  "grupo" }               → pasar un procedimiento a otro grupo
+// Vivía solo en localStorage: se perdía al cambiar de teléfono (o cuando iOS
+// borraba el almacenamiento) y el certificado salía con otros grupos. Ahora va
+// al perfil (perfiles.onboarding_visto, sin migración) y localStorage es el
+// espejo. Manda la versión más reciente.
+const CLAVE_GRUPOS_SERVIDOR = "logbook_grupos";
+const claveGruposLocal = (uid) => `uro_logbook_grupos_${uid}`;
+const _objeto = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
+const normAgrup = (v) => ({ alias: _objeto(v?.alias), movidos: _objeto(v?.movidos), en: Number(v?.en) || 0 });
+function leerAgrupLocal(uid) {
+  try { const v = JSON.parse(localStorage.getItem(claveGruposLocal(uid)) || "null"); if (v) return normAgrup(v); } catch {}
+  // Uniones hechas antes de esta versión: pasan una sola vez, al primero que entra.
+  try {
+    const de = localStorage.getItem("uro_logbook_alias_migrado");
+    const viejo = _objeto(JSON.parse(localStorage.getItem("uro_logbook_alias") || "null"));
+    if ((!de || de === uid) && Object.keys(viejo).length) {
+      localStorage.setItem("uro_logbook_alias_migrado", uid);
+      return { alias: viejo, movidos: {}, en: 1 };
+    }
+  } catch {}
+  return normAgrup(null);
+}
+function guardarAgrupLocal(uid, v) { try { localStorage.setItem(claveGruposLocal(uid), JSON.stringify(v)); } catch {} }
+
+// Guarda una clave del jsonb del perfil. En fila, para que dos guardados
+// seguidos (grupos y duplicados) no se pisen entre sí.
+let _colaPerfil = Promise.resolve();
+function guardarEnPerfil(userId, clave, valor) {
+  const p = _colaPerfil.then(async () => {
+    const { data, error: e1 } = await supabase.from("perfiles").select("onboarding_visto").eq("id", userId).single();
+    if (e1) throw e1;   // sin la lectura previa, escribir borraría los demás datos
+    const { error } = await supabase.from("perfiles").update({ onboarding_visto: { ...(data?.onboarding_visto || {}), [clave]: valor } }).eq("id", userId);
+    if (error) throw error;
+    return true;
+  });
+  _colaPerfil = p.catch(() => {});
+  return p.catch((e) => { console.warn(`[UroSearch] no se pudo guardar ${clave} en el perfil:`, e?.message || e); return false; });
+}
+
+// Un mismo nombre escrito con o sin tildes, guiones o lateralidad es el mismo
+// procedimiento: "RIRS derecha" y "rirs izq." se mueven juntos.
+const RE_LATERALIDAD = /\b(derech[ao]|izquierd[ao]|bilateral|unilateral|izq|der)\b/g;
+const claveNombre = (nombre) => sinTildes(nombre).replace(/[.,;:()\-–—/]+/g, " ").replace(RE_LATERALIDAD, " ").replace(/\s+/g, " ").trim();
+// Lateralidad escrita dentro del nombre ("" si no hay; "ambigua" si dice las dos).
+function lateralidadEnNombre(nombre) {
+  const t = sinTildes(nombre);
+  if (/\bbilateral\b/.test(t)) return "Bilateral";
+  const d = /\b(derech[ao]|der)\b/.test(t), i = /\b(izquierd[ao]|izq)\b/.test(t);
+  return d && i ? "ambigua" : d ? "Derecha" : i ? "Izquierda" : "";
+}
+
+// ─── Ventana para agrupar ─────────────────────────────────────────
+function AgruparModal({ registros, grupoProc, agrup, onReagrupar, onMover, onRenombrar, onQuitarAlias, onQuitarMovido, onAbrir, onClose }) {
+  const [sel, setSel] = useState([]);              // grupos marcados para unir / renombrar
+  const [grupoAbierto, setGrupoAbierto] = useState(null);
+  const [fila, setFila] = useState(null);          // { clave, modo: "mover" | "editar" | "ver" }
+  const [destino, setDestino] = useState("");
+  const [texto, setTexto] = useState("");
+  const [uno, setUno] = useState(null);            // id del registro que se corrige por separado
+  const [ocupado, setOcupado] = useState(false);
+  const [buscar, setBuscar] = useState("");
+
+  const grupos = useMemo(() => {
+    const mapa = new Map();
+    registros.forEach((r) => {
+      const g = grupoProc(r.procedimiento);
+      if (!mapa.has(g)) mapa.set(g, { nombre: g, n: 0, filas: new Map() });
+      const e = mapa.get(g), clave = claveNombre(r.procedimiento);
+      e.n++;
+      if (!e.filas.has(clave)) e.filas.set(clave, { clave, regs: [], escritos: new Map() });
+      const f = e.filas.get(clave), escrito = (r.procedimiento || "Sin nombre").trim();
+      f.regs.push(r); f.escritos.set(escrito, (f.escritos.get(escrito) || 0) + 1);
+    });
+    return Array.from(mapa.values()).sort((a, b) => b.n - a.n || a.nombre.localeCompare(b.nombre)).map((g) => ({
+      ...g,
+      filas: Array.from(g.filas.values()).map((f) => ({ ...f, nombre: Array.from(f.escritos.entries()).sort((a, b) => b[1] - a[1])[0][0] })).sort((a, b) => b.regs.length - a.regs.length),
+    }));
+  }, [registros, grupoProc]);
+
+  const q = sinTildes(buscar).trim();
+  const visibles = q ? grupos.filter((g) => sinTildes(g.nombre).includes(q) || g.filas.some((f) => sinTildes(f.nombre).includes(q))) : grupos;
+  const nombresGrupos = grupos.map((g) => g.nombre);
+  const otrosConocidos = useMemo(() => [...new Set(FAMILIAS.map(([, f]) => agrup.alias[f] || f))].filter((f) => !nombresGrupos.includes(f)).sort((a, b) => a.localeCompare(b)), [agrup, nombresGrupos.join("|")]);
+  const unirEn = (nombre) => { const n = nombre.trim(); if (!n) return; onReagrupar(sel, n); setSel([]); };
+  const abrirFila = (f, modo) => {
+    if (fila?.clave === f.clave && fila.modo === modo) { setFila(null); return; }
+    setFila({ clave: f.clave, modo }); setDestino(""); setUno(null);
+    setTexto(modo === "editar" ? f.nombre : "");
+  };
+  const mover = (f, actual) => {
+    const d = (destino === "__nuevo__" ? texto : destino).trim();
+    if (!d || d === actual) return;
+    onMover(f, d); setFila(null);
+  };
+  const corregir = async (regs) => {
+    if (!texto.trim() || ocupado) return;
+    setOcupado(true);
+    const ok = await onRenombrar(regs, texto.trim());
+    setOcupado(false);
+    if (ok) { setFila(null); setUno(null); }
+  };
+
+  const chico = { padding: "6px 11px", fontSize: "var(--fs-0)", fontWeight: 700, background: "var(--superficie)", color: "var(--primario)", border: "0.5px solid var(--borde)", borderRadius: 8, cursor: "pointer" };
+  const campoTxt = { flex: "1 1 170px", minWidth: 0, padding: "8px 10px", fontSize: "var(--fs-1)", background: "var(--superficie)", color: "var(--texto)", border: "0.5px solid var(--borde)", borderRadius: 8, boxSizing: "border-box" };
+  const accion = (activo) => ({ flexShrink: 0, padding: "8px 14px", fontSize: "var(--fs-1)", fontWeight: 700, background: activo ? "var(--primario)" : "var(--borde)", color: "var(--texto-inv)", border: "none", borderRadius: 8, cursor: activo ? "pointer" : "default" });
+  const fechaCorta = (r) => fFecha(r.fecha);
+
+  // Campo para corregir un nombre, con el grupo en que va a quedar.
+  const editorNombre = (regs, original) => {
+    const t = texto.trim(), cambia = !!t && t !== original;
+    return (
+      <div style={{ marginTop: 8 }}>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <input autoFocus value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && cambia) corregir(regs); }} aria-label="Nombre del procedimiento" style={campoTxt} />
+          <button type="button" onClick={() => corregir(regs)} disabled={!cambia || ocupado} style={accion(cambia && !ocupado)}>{ocupado ? "Guardando…" : "Guardar"}</button>
+        </div>
+        <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)", marginTop: 5, lineHeight: 1.45 }}>
+          {t ? <>Quedará en <b>{grupoProc(t)}</b>. </> : null}{regs.length > 1 ? `Se corrige en las ${regs.length} cirugías.` : "Se corrige en el registro."}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: "var(--fondo)", border: "0.5px solid var(--borde)", borderRadius: 14, padding: 16, width: "100%", maxWidth: 620, maxHeight: "88dvh", overflowY: "auto", WebkitOverflowScrolling: "touch" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+          <div style={{ fontSize: 17, fontWeight: 700, color: "var(--texto)" }}>🧩 Agrupar cirugías</div>
+          <button onClick={onClose} aria-label="Cerrar" style={{ background: "none", border: "none", fontSize: 20, color: "var(--texto-ter)", cursor: "pointer", lineHeight: 1 }}>✕</button>
+        </div>
+        <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-sec)", marginBottom: 12, lineHeight: 1.5 }}>
+          Toca un grupo para abrirlo y mover o corregir sus procedimientos. Marca la casilla para renombrarlo, o marca varios para unirlos.
+        </div>
+
+        {grupos.length > 8 && <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar procedimiento o grupo" style={{ ...campoTxt, width: "100%", marginBottom: 10 }} />}
+
+        {sel.length === 1 && <RenombrarGrupo key={sel[0]} origen={sel[0]} onRenombrar={(n) => { if (n.trim() && n.trim() !== sel[0]) unirEn(n); }} onCancelar={() => setSel([])} />}
+        {sel.length >= 2 && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 10, background: "var(--fondo-suave)", border: "1px solid var(--primario)", borderRadius: 10, marginBottom: 12 }}>
+            <div style={{ fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--texto)" }}>Unir {sel.length} grupos bajo el nombre:</div>
+            {sel.map((g) => <button key={g} onClick={() => unirEn(g)} style={{ textAlign: "left", padding: "8px 10px", fontSize: "var(--fs-1)", fontWeight: 600, background: "var(--superficie)", color: "var(--primario)", border: "0.5px solid var(--borde)", borderRadius: 8, cursor: "pointer" }}>→ {g}</button>)}
+            <NombreNuevoGrupo onUnir={unirEn} />
+            <button onClick={() => setSel([])} style={{ padding: 6, fontSize: "var(--fs-0)", background: "none", border: "none", color: "var(--texto-ter)", cursor: "pointer" }}>Cancelar selección</button>
+          </div>
+        )}
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {visibles.map((g) => {
+            const marcado = sel.includes(g.nombre), abierto = grupoAbierto === g.nombre;
+            return (
+              <div key={g.nombre} style={{ background: marcado || abierto ? "var(--fondo-suave)" : "var(--superficie)", border: "1px solid " + (marcado || abierto ? "var(--primario)" : "var(--borde)"), borderRadius: 9 }}>
+                <div style={{ display: "flex", alignItems: "stretch" }}>
+                  <button type="button" role="checkbox" aria-checked={marcado} aria-label={`Marcar ${g.nombre}`} onClick={() => setSel((p) => (marcado ? p.filter((x) => x !== g.nombre) : [...p, g.nombre]))} style={{ flexShrink: 0, width: 42, background: "none", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}>
+                    <span style={{ width: 18, height: 18, borderRadius: 4, border: "1px solid " + (marcado ? "var(--primario)" : "var(--texto-ter)"), background: marcado ? "var(--primario)" : "transparent", color: "var(--texto-inv)", fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center" }}>{marcado ? "✓" : ""}</span>
+                  </button>
+                  <button type="button" aria-expanded={abierto} onClick={() => { setGrupoAbierto(abierto ? null : g.nombre); setFila(null); setUno(null); }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, textAlign: "left", padding: "11px 12px 11px 0", background: "none", border: "none", cursor: "pointer" }}>
+                    <span style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", overflowWrap: "anywhere" }}>{g.nombre}</span>
+                    <span style={{ flexShrink: 0, fontSize: "var(--fs-1)", fontWeight: 600, color: "var(--texto-sec)" }}>{g.n} {abierto ? "▴" : "▾"}</span>
+                  </button>
+                </div>
+
+                {abierto && (
+                  <div style={{ padding: "0 10px 10px", display: "flex", flexDirection: "column", gap: 6 }}>
+                    {g.filas.map((f) => {
+                      const modo = fila?.clave === f.clave ? fila.modo : null;
+                      const n = f.regs.length, r0 = f.regs[0];
+                      const movido = agrup.movidos[f.clave];
+                      return (
+                        <div key={f.clave} style={{ background: "var(--superficie)", border: "0.5px solid var(--borde)", borderRadius: 8, padding: "9px 11px" }}>
+                          <div style={{ fontSize: "var(--fs-1)", fontWeight: 600, color: "var(--texto)", overflowWrap: "anywhere" }}>{f.nombre}</div>
+                          <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)", marginTop: 2 }}>
+                            {n === 1 ? [fechaCorta(r0), r0.iniciales].filter(Boolean).join(" · ") : `${n} cirugías`}
+                            {movido && <> · lo moviste aquí <button type="button" onClick={() => onQuitarMovido(f.clave)} style={{ background: "none", border: "none", padding: 0, color: "var(--primario)", fontSize: "var(--fs-0)", fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}>deshacer</button></>}
+                          </div>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 7 }}>
+                            <button type="button" onClick={() => abrirFila(f, "mover")} aria-expanded={modo === "mover"} style={chico}>Mover a…</button>
+                            <button type="button" onClick={() => abrirFila(f, "editar")} aria-expanded={modo === "editar"} style={chico}>Corregir nombre</button>
+                            {n === 1
+                              ? <button type="button" onClick={() => onAbrir(r0)} style={{ ...chico, color: "var(--texto-sec)" }}>Abrir</button>
+                              : <button type="button" onClick={() => abrirFila(f, "ver")} aria-expanded={modo === "ver"} style={{ ...chico, color: "var(--texto-sec)" }}>Ver las {n}</button>}
+                          </div>
+
+                          {modo === "mover" && (
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                              <select autoFocus value={destino} onChange={(e) => setDestino(e.target.value)} aria-label="Grupo de destino" style={campoTxt}>
+                                <option value="">Elige el grupo…</option>
+                                <option value="__nuevo__">+ Crear un grupo nuevo</option>
+                                <optgroup label="Tus grupos">{nombresGrupos.filter((x) => x !== g.nombre).map((x) => <option key={x} value={x}>{x}</option>)}</optgroup>
+                                {otrosConocidos.length > 0 && <optgroup label="Otros procedimientos">{otrosConocidos.map((x) => <option key={x} value={x}>{x}</option>)}</optgroup>}
+                              </select>
+                              {destino === "__nuevo__" && <input autoFocus value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Nombre del grupo" style={campoTxt} />}
+                              {(() => { const listo = destino === "__nuevo__" ? !!texto.trim() : !!destino; return <button type="button" onClick={() => mover(f, g.nombre)} disabled={!listo} style={accion(listo)}>Mover</button>; })()}
+                            </div>
+                          )}
+                          {modo === "editar" && editorNombre(f.regs, f.nombre)}
+                          {modo === "ver" && (
+                            <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 5 }}>
+                              {f.regs.map((r) => (
+                                <div key={r.id} style={{ borderTop: "0.5px solid var(--borde)", paddingTop: 6 }}>
+                                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                    <span style={{ flex: "1 1 150px", minWidth: 0, fontSize: "var(--fs-0)", color: "var(--texto)" }}>{[fechaCorta(r), r.iniciales, latTxt(r), (ROLES.find(([id]) => id === r.rol) || [, r.rol])[1]].filter(Boolean).join(" · ")}</span>
+                                    <button type="button" onClick={() => { setUno(uno === r.id ? null : r.id); setTexto(r.procedimiento || ""); }} style={chico}>Corregir</button>
+                                    <button type="button" onClick={() => onAbrir(r)} style={{ ...chico, color: "var(--texto-sec)" }}>Abrir</button>
+                                  </div>
+                                  {uno === r.id && editorNombre([r], (r.procedimiento || "").trim())}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {visibles.length === 0 && <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-ter)", textAlign: "center", padding: 14 }}>{registros.length ? "Nada coincide con esa búsqueda." : "Aún no tienes cirugías registradas."}</div>}
+        </div>
+
+        {Object.keys(agrup.alias).length > 0 && (
+          <div style={{ marginTop: 14, paddingTop: 12, borderTop: "0.5px solid var(--borde)" }}>
+            <div style={{ fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--texto)", marginBottom: 6 }}>Uniones activas</div>
+            {Object.entries(agrup.alias).map(([origen, dest]) => (
+              <div key={origen} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--fs-0)", color: "var(--texto-sec)", padding: "4px 0" }}>
+                <span style={{ flex: 1, minWidth: 0 }}>{origen} → <b>{dest}</b></span>
+                <button onClick={() => onQuitarAlias(origen)} style={{ background: "none", border: "none", color: "var(--peligro)", cursor: "pointer", fontWeight: 700, fontSize: "var(--fs-0)" }}>Deshacer</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ─── Heurística: ¿es una cirugía oncológica? (por procedimiento/diagnóstico) ───
 function esOncologica(r) {
   const t = sinTildes(
@@ -665,7 +904,7 @@ function participaEnTexto(nombreMiembro, textoParticipante) {
 // ============================================================
 // COMPONENTE PRINCIPAL
 // ============================================================
-export default function LogbookPanel({ currentUser, equipos = [], vista = "lista", setVista }) {
+export default function LogbookPanel({ currentUser, equipos = [], contexto = "personal", vista = "lista", setVista }) {
   const [registros, setRegistros] = useState([]);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
@@ -673,7 +912,7 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
   const [compartirQue, setCompartirQue] = useState("registros"); // "registros" | "metricas"
 
   // Formulario / extracción
-  const [reg, setReg] = useState({ ...REGISTRO_VACIO });
+  const [reg, setReg] = useState(registroVacio);
   const [editId, setEditId] = useState(null);
   const [extrayendo, setExtrayendo] = useState(false);
   const [extraidoOk, setExtraidoOk] = useState(false);
@@ -692,21 +931,36 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
   const [criterioMet, setCriterioMet] = useState("todas"); // "todas" | "onco" | "noonco"
   const [filtroRolMet, setFiltroRolMet] = useState("todos"); // rol con el que se filtran las métricas
   const [agruparOpen, setAgruparOpen] = useState(false);     // modal para unir procedimientos
-  const [seleccionGrupos, setSeleccionGrupos] = useState([]);
-  // Uniones manuales: { "nombre detectado": "nombre definitivo" }. Se guardan en
-  // el navegador porque son una preferencia de lectura, no un dato clínico.
-  const [aliasProc, setAliasProc] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("uro_logbook_alias") || "{}"); } catch { return {}; }
-  });
-  const guardarAlias = (nuevo) => {
-    setAliasProc(nuevo);
-    try { localStorage.setItem("uro_logbook_alias", JSON.stringify(nuevo)); } catch {}
+  // Agrupación hecha a mano: { alias, movidos, en } (ver arriba).
+  const [agrup, setAgrup] = useState(() => leerAgrupLocal(currentUser?.id));
+  const guardarAgrup = (alias, movidos) => {
+    const nuevo = { alias, movidos, en: Date.now() };
+    setAgrup(nuevo);
+    if (!currentUser?.id) return;
+    guardarAgrupLocal(currentUser.id, nuevo);
+    guardarEnPerfil(currentUser.id, CLAVE_GRUPOS_SERVIDOR, nuevo);
   };
-  // Grupo definitivo de un registro: familia detectada, salvo que se haya unido a mano.
-  const grupoProc = useCallback((nombre) => {
+  // Grupo que le toca por su nombre, sin contar si se movió a mano.
+  const grupoAutomatico = useCallback((nombre) => {
     const fam = familiaProc(nombre);
-    return aliasProc[fam] || fam;
-  }, [aliasProc]);
+    return agrup.alias[fam] || fam;
+  }, [agrup]);
+  // Grupo definitivo de un registro.
+  const grupoProc = useCallback((nombre) => agrup.movidos[claveNombre(nombre)] || grupoAutomatico(nombre), [agrup, grupoAutomatico]);
+  // Une o renombra: todo lo que hoy cae en `origenes` pasa a llamarse `destino`.
+  const reagrupar = (origenes, destino) => {
+    const alias = { ...agrup.alias }, movidos = { ...agrup.movidos };
+    origenes.forEach((o) => { if (o !== destino) alias[o] = destino; });
+    [alias, movidos].forEach((m) => Object.keys(m).forEach((k) => { if (origenes.includes(m[k])) m[k] = destino; }));
+    delete alias[destino];
+    guardarAgrup(alias, movidos);
+  };
+  const moverProcedimiento = (f, destino) => {
+    const movidos = { ...agrup.movidos };
+    if (destino === grupoAutomatico(f.nombre)) delete movidos[f.clave]; else movidos[f.clave] = destino;
+    guardarAgrup(agrup.alias, movidos);
+    uroToast(`✓ «${f.nombre}» ahora cuenta en ${destino}`);
+  };
   const [metPorCxOpen, setMetPorCxOpen] = useState(false);  // "Métricas por cirugía" colapsado por defecto
   const [procAbierto, setProcAbierto] = useState(null);     // procedimiento expandido (muestra gráfico)
   const [graficoOpen, setGraficoOpen] = useState(false);    // gráfico mensual ampliado (modal)
@@ -792,7 +1046,7 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
     const rolDetectado = detectarRol(currentUser?.nombre, datos.cirujano, datos.ayudantes);
     const proc = datos.procedimiento || "";
     return {
-      fecha: datos.fecha || new Date().toISOString().slice(0, 10),
+      fecha: datos.fecha || hoyLocal(),
       iniciales: datos.iniciales || "",
       ficha_clinica: datos.ficha_clinica || "",
       rut: datos.rut || "",
@@ -855,10 +1109,10 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
           setExtractProgreso({ i: i + 1, n: comprimidas.length });
           let datos = {};
           try { datos = await extraerDeFotos([comprimidas[i]]); } catch { datos = {}; }
-          drafts.push({ reg: { ...REGISTRO_VACIO, ...datosAReg(datos) }, foto: comprimidas[i] });
+          drafts.push({ reg: { ...registroVacio(), ...datosAReg(datos) }, foto: comprimidas[i] });
         }
         setExtractProgreso(null);
-        setReg({ ...REGISTRO_VACIO, ...drafts[0].reg }); // primera cirugía al formulario
+        setReg({ ...registroVacio(), ...drafts[0].reg }); // primera cirugía al formulario
         setFotos([drafts[0].foto]);
         setCola(drafts.slice(1));                        // el resto, en cola
         setColaTotal(drafts.length);
@@ -963,12 +1217,22 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
     // evolución del mismo procedimiento y fecha se actualiza en vez de duplicarse.
     try {
       const tk = (s) => new Set(sinTildes(s || "").replace(/[.,]/g, " ").split(/\s+/).filter((t) => t.length >= 2));
+      const id = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
       const nomTk = tk(datos.iniciales);
-      if (nomTk.size >= 2) {
-        const { data: pacs } = await supabase.from("pacientes").select("id, iniciales").neq("estado", "alta");
+      if (nomTk.size >= 2 || id(datos.rut) || id(datos.ficha_clinica)) {
+        const { data: pacs } = await supabase.from("pacientes").select("id, iniciales, rut, ficha_clinica").neq("estado", "alta");
+        // Dos nombres en común no bastan: "Juan Carlos Soto" y "Juan Carlos Vera"
+        // coincidían, y el protocolo quedaba en la ficha de otra persona. Manda
+        // el RUT, después la ficha, y por nombre uno debe contener al otro.
+        const puntaje = (p) => {
+          if (id(datos.rut) && id(p.rut)) return id(datos.rut) === id(p.rut) ? 100 : 0;
+          if (id(datos.ficha_clinica) && id(p.ficha_clinica)) return id(datos.ficha_clinica) === id(p.ficha_clinica) ? 90 : 0;
+          const s = tk(p.iniciales), comunes = [...nomTk].filter((t) => s.has(t)).length;
+          return comunes >= 2 && comunes === Math.min(nomTk.size, s.size) ? comunes : 0;
+        };
         const cand = (pacs || [])
-          .map((p) => { const s = tk(p.iniciales); let c = 0; nomTk.forEach((t) => { if (s.has(t)) c++; }); return { p, c }; })
-          .filter((x) => x.c >= 2)
+          .map((p) => ({ p, c: puntaje(p) }))
+          .filter((x) => x.c > 0)
           .sort((a, b) => b.c - a.c);
         // Solo adjunta si hay un mejor match claro (único o con más coincidencias que el resto).
         if (cand.length && (cand.length === 1 || cand[0].c > cand[1].c)) {
@@ -1012,12 +1276,20 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
           setTimeout(() => setCompartidoMsg(""), 6000);
         }
       } catch { /* silencioso: nunca bloquea el guardado propio */ }
+
+      // ── Catéteres: si la cirugía dejó o retiró uno, lo propone ──
+      // Sin await: la cirugía ya quedó guardada y el formulario sigue su curso.
+      proponerDesdeCirugia({
+        datos, logbookId: result.registro?.id, userId: currentUser.id, contexto,
+        nombreLista: contexto !== "personal" ? equipos.find((e) => e.id === contexto)?.nombre || "tu equipo" : "tu lista personal",
+        confirmar: uroConfirm, avisar: uroToast,
+      }).catch(() => {});
     }
     // Subida múltiple: si quedan cirugías en la cola, carga la siguiente y se queda en el formulario.
     if (!editId && cola.length > 0) {
       const [siguiente, ...resto] = cola;
       setCola(resto);
-      setReg({ ...REGISTRO_VACIO, ...siguiente.reg });
+      setReg({ ...registroVacio(), ...siguiente.reg });
       setFotos([siguiente.foto]);
       setEditId(null);
       setExtraidoOk(true);
@@ -1032,7 +1304,7 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
   };
 
   const resetForm = () => {
-    setReg({ ...REGISTRO_VACIO });
+    setReg(registroVacio());
     setDesdeTabla(false);
     setFotos([]);
     setEditId(null);
@@ -1056,7 +1328,7 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
       } catch { return; }
       if (!borrador) return;
       setEditId(null);
-      setReg({ ...REGISTRO_VACIO, ...borrador });
+      setReg({ ...registroVacio(), ...borrador });
       setDesdeTabla(true);
       setVista("nueva");
     };
@@ -1127,7 +1399,7 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
       linea("Profesional:", currentUser?.nombre || "—");
       if (currentUser?.especialidad) linea("Especialidad:", currentUser.especialidad);
       linea("Período:", periodoTxt);
-      linea("Fecha de emisión:", fmtCL(new Date().toISOString().slice(0, 10)));
+      linea("Fecha de emisión:", fmtCL(hoyLocal()));
       y += 3;
 
       // Resumen
@@ -1234,7 +1506,7 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
         doc.text(`${p} / ${paginas}`, W - M, 290, { align: "right" });
       }
 
-      doc.save(`casuistica_${(currentUser?.nombre || "residente").split(" ")[0].toLowerCase()}_${new Date().toISOString().slice(0, 10)}.pdf`);
+      doc.save(`casuistica_${(currentUser?.nombre || "residente").split(" ")[0].toLowerCase()}_${hoyLocal()}.pdf`);
       setCertOpen(false);
     } catch (e) {
       uroToast("No se pudo generar el certificado: " + (e?.message || e));
@@ -1269,7 +1541,7 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
     setFotos([]);
     setExtraidoOk(false);
     setReg({
-      fecha: r.fecha || new Date().toISOString().slice(0, 10),
+      fecha: r.fecha || hoyLocal(),
       iniciales: r.iniciales || "", ficha_clinica: r.ficha_clinica || "", rut: r.rut || "", edad: r.edad != null ? String(r.edad) : "", sexo: r.sexo || "",
       diagnostico_pre: r.diagnostico_pre || "", diagnostico_post: r.diagnostico_post || "",
       procedimiento: r.procedimiento || "", intervencion: r.intervencion || r.procedimiento || "", categoria: r.categoria || "Otro", lateralidad: r.lateralidad || "", lugar: r.lugar === "box" ? "box" : "pabellon",
@@ -1313,7 +1585,7 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
     const blob = new Blob(["\uFEFF" + filas.join("\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `logbook_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `logbook_${hoyLocal()}.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
@@ -1368,6 +1640,34 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
     const result = await actualizarRegistroLogbook(r.id, camposEvento("ninguno"));
     if (!result.ok) return uroToast("Error: " + result.error);
     setRegistros((prev) => prev.map((x) => (x.id === r.id ? result.registro : x)));
+  };
+
+  // Corrige el nombre del procedimiento en uno o varios registros. El grupo se
+  // recalcula solo con el nombre nuevo.
+  const renombrarProcedimiento = async (regs, nuevo) => {
+    if (regs.length > 1 && !(await uroConfirm(`¿Cambiar el nombre en ${regs.length} cirugías?\n\nQuedarán como «${nuevo}».`))) return false;
+    const listos = new Map();
+    let conflicto = 0, error = "";
+    for (const r of regs) {
+      const parche = { procedimiento: nuevo };
+      // Si el nombre traía la lateralidad ("RIRS derecha") y el nuevo no, se
+      // conserva en su campo. Si contradice lo ya registrado, no se toca.
+      const lat = lateralidadEnNombre(nuevo) ? "" : lateralidadEnNombre(r.procedimiento);
+      if (lat) {
+        const previa = latTxt(r);
+        if (lat === "ambigua" || (previa && previa !== lat)) { conflicto++; continue; }
+        parche.lateralidad = lat;
+      }
+      if (!r.intervencion || claveNombre(r.intervencion) === claveNombre(r.procedimiento)) parche.intervencion = nuevo;
+      const res = await actualizarRegistroLogbook(r.id, parche);
+      if (!res.ok) { error = res.error; break; }
+      listos.set(r.id, res.registro);
+    }
+    if (listos.size) setRegistros((prev) => prev.map((x) => listos.get(x.id) || x));
+    if (error) uroToast(`⚠️ Se corrigieron ${listos.size} de ${regs.length}. ${error}`);
+    else if (conflicto) uroToast(`${listos.size ? `✓ ${listos.size} corregida${listos.size === 1 ? "" : "s"}. ` : ""}${conflicto} quedó${conflicto === 1 ? "" : "n"} igual: el lado escrito en el nombre no coincide con el registrado. Ábrela${conflicto === 1 ? "" : "s"} para revisar.`);
+    else uroToast(`✓ ${listos.size === 1 ? "Nombre corregido" : `${listos.size} nombres corregidos`}. Cuenta${listos.size === 1 ? "" : "n"} en ${grupoProc(nuevo)}`);
+    return listos.size > 0 && !error;
   };
 
   // ─── Panel rápido de patología y control post-operatorio ───
@@ -1460,6 +1760,21 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
     try { localStorage.setItem(CLAVE_DUP_LOCAL, JSON.stringify(nuevo)); } catch {}
     if (currentUser?.id) guardarDupIgnServidor(currentUser.id, nuevo);
   };
+
+  // Al entrar: queda la agrupación más reciente entre este dispositivo y el perfil.
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    let vivo = true;
+    (async () => {
+      const { data, error } = await supabase.from("perfiles").select("onboarding_visto").eq("id", currentUser.id).single();
+      if (!vivo || error) return;   // sin red: sigue la copia local
+      const remoto = normAgrup(data?.onboarding_visto?.[CLAVE_GRUPOS_SERVIDOR]);
+      const local = leerAgrupLocal(currentUser.id);
+      if (remoto.en > local.en) { setAgrup(remoto); guardarAgrupLocal(currentUser.id, remoto); }
+      else if (local.en > remoto.en) guardarEnPerfil(currentUser.id, CLAVE_GRUPOS_SERVIDOR, local);
+    })().catch(() => {});
+    return () => { vivo = false; };
+  }, [currentUser?.id]);
 
   // Al entrar: une lo descartado en este dispositivo con lo del servidor y, si
   // este dispositivo tenía descartes que allá no estaban, los sube una vez.
@@ -1930,7 +2245,7 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
             {/* Complicación: NO aparece de entrada; se agrega con este botón */}
             <div style={{ gridColumn: "1 / -1" }}>
               {valorEvento(reg) === "ninguno" ? (
-                <button type="button" onClick={() => aplicarEvento(set, "intra_1")} style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 12px", fontSize: "var(--fs-1)", fontWeight: 600, borderRadius: 8, cursor: "pointer", border: "0.5px solid var(--borde)", background: "var(--fondo-suave)", color: "var(--texto-sec)" }}>
+                <button type="button" onClick={() => aplicarEvento(set, "I")} style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 12px", fontSize: "var(--fs-1)", fontWeight: 600, borderRadius: 8, cursor: "pointer", border: "0.5px solid var(--borde)", background: "var(--fondo-suave)", color: "var(--texto-sec)" }}>
                   ⚠️ Agregar complicación o incidente
                 </button>
               ) : (
@@ -2124,8 +2439,8 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
           </div>
 
           <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", flexWrap: "wrap" }}>
-            <button onClick={() => { setSeleccionGrupos([]); setAgruparOpen(true); }} style={{ padding: "5px 11px", fontSize: "var(--fs-0)", fontWeight: 600, borderRadius: 20, cursor: "pointer", border: "0.5px solid var(--borde)", background: "var(--superficie)", color: "var(--primario)" }}>
-              🧩 Agrupar{Object.keys(aliasProc).length > 0 ? ` (${Object.keys(aliasProc).length})` : ""}
+            <button onClick={() => setAgruparOpen(true)} style={{ padding: "5px 11px", fontSize: "var(--fs-0)", fontWeight: 600, borderRadius: 20, cursor: "pointer", border: "0.5px solid var(--borde)", background: "var(--superficie)", color: "var(--primario)" }}>
+              🧩 Agrupar
             </button>
             <button onClick={() => setCertOpen(true)} style={{ padding: "5px 11px", fontSize: "var(--fs-0)", fontWeight: 700, borderRadius: 20, cursor: "pointer", border: "none", background: "var(--primario)", color: "var(--texto-inv)" }}>
               📜 Certificado
@@ -2574,7 +2889,7 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
       {certOpen && (() => {
         const fechas = registros.map((r) => r.fecha).filter(Boolean).sort();
         const desde = certDesde || fechas[0] || "";
-        const hasta = certHasta || new Date().toISOString().slice(0, 10);
+        const hasta = certHasta || hoyLocal();
         const enRango = registros.filter((r) => r.fecha && r.fecha >= (desde || "0000") && r.fecha <= (hasta || "9999"));
         const nCx = enRango.filter((r) => r.rol === "cirujano").length;
         const nAy = enRango.filter((r) => ROLES_AYUDANTE.includes(r.rol)).length;
@@ -2596,7 +2911,7 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
                 </div>
                 <div style={{ flex: 1 }}>
                   <label style={{ display: "block", fontSize: "var(--fs-0)", fontWeight: 600, color: "var(--texto-sec)", marginBottom: 4 }}>Hasta</label>
-                  <input type="date" value={certHasta || new Date().toISOString().slice(0, 10)} onChange={(e) => setCertHasta(e.target.value)} style={{ width: "100%", padding: "9px 10px", fontSize: "var(--fs-1)", background: "var(--superficie)", color: "var(--texto)", border: "0.5px solid var(--borde)", borderRadius: 8, boxSizing: "border-box" }} />
+                  <input type="date" value={certHasta || hoyLocal()} onChange={(e) => setCertHasta(e.target.value)} style={{ width: "100%", padding: "9px 10px", fontSize: "var(--fs-1)", background: "var(--superficie)", color: "var(--texto)", border: "0.5px solid var(--borde)", borderRadius: 8, boxSizing: "border-box" }} />
                 </div>
               </div>
 
@@ -2612,108 +2927,17 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
         );
       })()}
 
-      {/* ─── Modal: agrupar cirugías escritas de distinta forma ─── */}
-      {agruparOpen && (() => {
-        // Todos los grupos detectados hoy, con su conteo y los nombres crudos que contienen.
-        const mapa = new Map();
-        registros.forEach((r) => {
-          const g = grupoProc(r.procedimiento);
-          if (!mapa.has(g)) mapa.set(g, { nombre: g, n: 0, crudos: new Set() });
-          const e = mapa.get(g);
-          e.n++;
-          if (r.procedimiento) e.crudos.add(r.procedimiento.trim());
-        });
-        const grupos = Array.from(mapa.values()).sort((a, b) => b.n - a.n);
-        return (
-          <div onClick={() => setAgruparOpen(false)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
-            <div onClick={(e) => e.stopPropagation()} style={{ background: "var(--fondo)", border: "0.5px solid var(--borde)", borderRadius: 14, padding: 16, width: "100%", maxWidth: 620, maxHeight: "88vh", overflowY: "auto" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                <div style={{ fontSize: 17, fontWeight: 700, color: "var(--texto)" }}>🧩 Agrupar cirugías</div>
-                <button onClick={() => setAgruparOpen(false)} style={{ background: "none", border: "none", fontSize: 20, color: "var(--texto-ter)", cursor: "pointer", lineHeight: 1 }}>✕</button>
-              </div>
-              <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginBottom: 12, lineHeight: 1.5 }}>
-                UroSearch junta solo las variantes de escritura que reconoce. Si dos grupos son en realidad la misma cirugía, márcalos y únelos: las métricas los contarán juntos. Esto no modifica ningún registro, solo cómo se agrupan.
-              </div>
-
-              {seleccionGrupos.length === 1 && (
-                <RenombrarGrupo
-                  origen={seleccionGrupos[0]}
-                  onRenombrar={(nuevoNombre) => {
-                    const limpio = nuevoNombre.trim();
-                    if (!limpio || limpio === seleccionGrupos[0]) return;
-                    const nuevo = { ...aliasProc, [seleccionGrupos[0]]: limpio };
-                    Object.keys(nuevo).forEach((k) => { if (nuevo[k] === seleccionGrupos[0]) nuevo[k] = limpio; });
-                    guardarAlias(nuevo);
-                    setSeleccionGrupos([]);
-                  }}
-                  onCancelar={() => setSeleccionGrupos([])}
-                />
-              )}
-
-              {seleccionGrupos.length >= 2 && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 10, background: "var(--fondo-suave)", border: "1px solid var(--primario)", borderRadius: 10, marginBottom: 12 }}>
-                  <div style={{ fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--texto)" }}>Unir {seleccionGrupos.length} grupos bajo el nombre:</div>
-                  {seleccionGrupos.map((g) => (
-                    <button key={g} onClick={() => {
-                      const nuevo = { ...aliasProc };
-                      seleccionGrupos.forEach((origen) => { if (origen !== g) nuevo[origen] = g; });
-                      // Reencadenar: si algo apuntaba a uno de los unidos, ahora apunta al destino
-                      Object.keys(nuevo).forEach((k) => { if (seleccionGrupos.includes(nuevo[k]) && nuevo[k] !== g) nuevo[k] = g; });
-                      delete nuevo[g];
-                      guardarAlias(nuevo);
-                      setSeleccionGrupos([]);
-                    }} style={{ textAlign: "left", padding: "8px 10px", fontSize: "var(--fs-1)", fontWeight: 600, background: "var(--superficie)", color: "var(--primario)", border: "0.5px solid var(--borde)", borderRadius: 8, cursor: "pointer" }}>
-                      → {g}
-                    </button>
-                  ))}
-                  <NombreNuevoGrupo onUnir={(nombre) => {
-                    const limpio = nombre.trim();
-                    if (!limpio) return;
-                    const nuevo = { ...aliasProc };
-                    seleccionGrupos.forEach((origen) => { if (origen !== limpio) nuevo[origen] = limpio; });
-                    Object.keys(nuevo).forEach((k) => { if (seleccionGrupos.includes(nuevo[k]) && nuevo[k] !== limpio) nuevo[k] = limpio; });
-                    delete nuevo[limpio];
-                    guardarAlias(nuevo);
-                    setSeleccionGrupos([]);
-                  }} />
-                  <button onClick={() => setSeleccionGrupos([])} style={{ padding: "6px", fontSize: "var(--fs-0)", background: "none", border: "none", color: "var(--texto-ter)", cursor: "pointer" }}>Cancelar selección</button>
-                </div>
-              )}
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {grupos.map((g) => {
-                  const marcado = seleccionGrupos.includes(g.nombre);
-                  const variantes = Array.from(g.crudos);
-                  return (
-                    <div key={g.nombre} onClick={() => setSeleccionGrupos((prev) => marcado ? prev.filter((x) => x !== g.nombre) : [...prev, g.nombre])}
-                      style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "9px 11px", background: marcado ? "var(--fondo-suave)" : "var(--superficie)", border: "1px solid " + (marcado ? "var(--primario)" : "var(--borde)"), borderRadius: 9, cursor: "pointer" }}>
-                      <span style={{ flexShrink: 0, width: 18, height: 18, marginTop: 1, borderRadius: 4, border: "1px solid " + (marcado ? "var(--primario)" : "var(--borde)"), background: marcado ? "var(--primario)" : "transparent", color: "var(--texto-inv)", fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center" }}>{marcado ? "✓" : ""}</span>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: "var(--fs-1)", fontWeight: 600, color: "var(--texto)" }}>{g.nombre} <span style={{ color: "var(--texto-ter)", fontWeight: 400 }}>· {g.n}</span></div>
-                        {variantes.length > 1 && (
-                          <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", overflow: "hidden", textOverflow: "ellipsis" }}>{variantes.slice(0, 3).join(" · ")}{variantes.length > 3 ? ` · +${variantes.length - 3}` : ""}</div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {Object.keys(aliasProc).length > 0 && (
-                <div style={{ marginTop: 14, paddingTop: 12, borderTop: "0.5px solid var(--borde)" }}>
-                  <div style={{ fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--texto)", marginBottom: 6 }}>Uniones activas</div>
-                  {Object.entries(aliasProc).map(([origen, destino]) => (
-                    <div key={origen} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--fs-0)", color: "var(--texto-sec)", padding: "4px 0" }}>
-                      <span style={{ flex: 1, minWidth: 0 }}>{origen} → <b>{destino}</b></span>
-                      <button onClick={() => { const n = { ...aliasProc }; delete n[origen]; guardarAlias(n); }} style={{ background: "none", border: "none", color: "var(--peligro)", cursor: "pointer", fontWeight: 700, fontSize: "var(--fs-0)" }}>Deshacer</button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        );
-      })()}
+      {/* ─── Modal: agrupar, mover y corregir procedimientos ─── */}
+      {agruparOpen && (
+        <AgruparModal
+          registros={registros} grupoProc={grupoProc} agrup={agrup}
+          onReagrupar={reagrupar} onMover={moverProcedimiento} onRenombrar={renombrarProcedimiento}
+          onQuitarAlias={(k) => { const alias = { ...agrup.alias }; delete alias[k]; guardarAgrup(alias, agrup.movidos); }}
+          onQuitarMovido={(k) => { const movidos = { ...agrup.movidos }; delete movidos[k]; guardarAgrup(agrup.alias, movidos); }}
+          onAbrir={(r) => { setAgruparOpen(false); empezarEdicion(r); }}
+          onClose={() => setAgruparOpen(false)}
+        />
+      )}
 
       {/* ─── Modal: revisar posibles duplicados ─── */}
       {duplicadosOpen && (
@@ -2736,7 +2960,7 @@ export default function LogbookPanel({ currentUser, equipos = [], vista = "lista
                 <div key={g.clave} style={{ border: "1px solid var(--alerta)", borderRadius: 10, padding: 10, background: "var(--superficie)" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
                     <div style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--alerta)" }}>
-                      {(g.items[0].fecha || "").split("-").reverse().join("/")} · {familiaProc(g.items[0].procedimiento)} · {g.items[0].iniciales || g.items[0].ficha_clinica || g.items[0].rut || ""} — {g.items.length} registros
+                      {(g.items[0].fecha || "").split("-").reverse().join("/")} · {grupoProc(g.items[0].procedimiento)} · {g.items[0].iniciales || g.items[0].ficha_clinica || g.items[0].rut || ""} — {g.items.length} registros
                     </div>
                     <button onClick={() => ignorarDuplicado(g.claveIds)} title="Son procedimientos distintos del mismo día: dejar de sugerir" style={{ flexShrink: 0, padding: "5px 10px", fontSize: "var(--fs-0)", fontWeight: 700, background: "var(--superficie)", color: "var(--exito)", border: "1px solid var(--exito)", borderRadius: 8, cursor: "pointer" }}>✓ No son duplicados</button>
                   </div>
