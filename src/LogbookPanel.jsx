@@ -14,6 +14,7 @@ import {
 import { supabase } from "./supabase";
 import { uroToast, uroConfirm } from "./ui";
 import { proponerDesdeCirugia } from "./cateteres";
+import { mirarApertura, tomarApertura } from "./navegacion";
 
 // Token para la Edge Function de IA: usa la sesión del usuario (la función
 // valida que el usuario exista y esté aprobado antes de llamar a Anthropic).
@@ -1993,6 +1994,23 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
   };
   useEffect(() => { if (currentUser) cargarRecibidos(); /* eslint-disable-next-line */ }, [currentUser]);
 
+  // Notificación tocada ("compartió sus registros"): abre lo último compartido.
+  const compartidoRef = useRef(null);
+  useEffect(() => {
+    const abrir = async () => {
+      if (!mirarApertura("compartido") || !currentUser) return;
+      tomarApertura("compartido");
+      const { data } = await supabase.from("logbook_compartido").select("*").eq("para_user_id", currentUser.id).order("created_at", { ascending: false }).limit(50);
+      if (!data) return;
+      setRecibidos(data);
+      if (data.length) { setRecibidoAbierto(data[0].id); setTimeout(() => compartidoRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 150); }
+    };
+    abrir();
+    window.addEventListener("uro-apertura", abrir);
+    return () => window.removeEventListener("uro-apertura", abrir);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     if (!compartirOpen || !equipoDestino) { setMiembrosCompartir([]); return; }
     (async () => {
@@ -2037,11 +2055,14 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       if (errIns) throw errIns;
 
       for (const uid of destinatarios) {
-        await supabase.from("notificaciones").insert({
+        const fila = {
           user_id: uid,
           texto: `${currentUser.nombre} compartió sus ${compartirQue === "metricas" ? "métricas" : "registros"} de logbook. Ábrelo en Logbook › Compartido conmigo.`,
           tipo: "logbook",
-        });
+        };
+        // Con destino lleva directo a lo compartido; sin la migración v3.10.0, se guarda sin él.
+        const { error: errN } = await supabase.from("notificaciones").insert({ ...fila, destino: { tab: "logbook", sub: "lista", compartido: true } });
+        if (errN && /destino/i.test(errN.message || "")) await supabase.from("notificaciones").insert(fila);
       }
       setCompartirMsg(`✓ Compartido con ${destinatarios.length} persona(s).`);
       setTimeout(() => { setCompartirOpen(false); setDestinatarios([]); setCompartirMsg(""); }, 1200);
@@ -2282,7 +2303,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
 
       {/* ─── Métricas que otros me compartieron ─── */}
       {vista === "lista" && recibidos.length > 0 && (
-        <div style={{ ...card, marginBottom: 12, borderLeft: "3px solid var(--primario)" }}>
+        <div ref={compartidoRef} style={{ ...card, marginBottom: 12, borderLeft: "3px solid var(--primario)", scrollMarginTop: 12 }}>
           <div style={{ fontSize: "var(--fs-2)", fontWeight: 700, color: "var(--texto)", marginBottom: 8 }}>🔗 Compartido conmigo ({recibidos.length})</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             {recibidos.map((r) => {

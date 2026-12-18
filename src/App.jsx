@@ -27,19 +27,26 @@ import { supabase } from "./supabase"; // ← AJUSTA esta ruta si tu cliente est
 import { uroToast, uroConfirm, UroDialogHost } from "./ui";
 import LogbookPanel from "./LogbookPanel";
 import InterconsultasPanel from "./InterconsultasPanel";
-import SeguimientoPanel, { resumenSeguimientoParaIA } from "./SeguimientoPanel";
+import SeguimientoPanel, { resumenSeguimientoParaIA, AvisoSeguimiento, useAlertasSeguimiento } from "./SeguimientoPanel";
+import { proponerDesdeTexto } from "./seguimiento";
+import { Simbolo, simboloDeTexto, SIMBOLOS } from "./simbolos";
+import { irA, tomarApertura, mirarApertura, aperturaPara, destinoDeNotificacion, buscarNotificacion, pacienteEnTexto } from "./navegacion";
 import { activarPush, desactivarPush, pushActivo, pushSoportado, esIOS, estaInstalada } from "./push";
 import { guardarSnapshot, leerSnapshot } from "./offlineCache";
 import { Ico } from "./iconos";
-import CateteresPanel, { AvisoCateter, IcoCateter, useCateteresVencidos } from "./CateteresPanel";
 import { encolar, procesarCola, pendientesCount } from "./offlineQueue";
 
 // ============================================================
 // NOTIFICACIONES (nivel 1: dentro de la app)
 // ============================================================
-async function crearNotificacion(userId, texto, tipo = "general") {
+// destino: a dónde lleva al tocarla (navegacion.js). Si falta la columna
+// (migración v3.10.0 sin correr), se guarda igual, sin destino.
+async function crearNotificacion(userId, texto, tipo = "general", destino = null) {
   if (!userId) return;
-  try { await supabase.from("notificaciones").insert({ user_id: userId, texto, tipo }); } catch {}
+  try {
+    const { error } = await supabase.from("notificaciones").insert({ user_id: userId, texto, tipo, ...(destino ? { destino } : {}) });
+    if (error && destino && /destino/i.test(error.message || "")) await supabase.from("notificaciones").insert({ user_id: userId, texto, tipo });
+  } catch {}
 }
 async function listarNotificaciones(userId) {
   try {
@@ -1601,7 +1608,6 @@ const FUNCIONES_CONFIGURABLES = [
     ["hosp:prescripciones", "💊 Recetas y certificados"],
     ["hosp:interconsultas", "📄 Interconsultas"],
     ["hosp:seguimiento", "🔄 Seguimiento"],
-    ["hosp:cateteres", "Catéteres"],
   ]},
   { grupo: "Biblioteca", items: [
     ["biblio:protocolos", "📘 Protocolos"],
@@ -3817,6 +3823,11 @@ function ProtocolosPanel({ currentUser, isAdmin, contexto, equipos = [] }) {
           <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginBottom: 8, lineHeight: 1.4 }}>{destino ? `Quedará disponible solo para ${nombreEquipo}.` : "Sin equipo activo: quedará visible para todos los usuarios."}</div>
           <input value={form.titulo} onChange={(e) => setForm({ ...form, titulo: e.target.value })} placeholder="Título (ej: Prostatectomía radical laparoscópica)" style={{ ...inp, marginBottom: 8 }} />
           <input value={form.categoria} onChange={(e) => setForm({ ...form, categoria: e.target.value })} placeholder="Categoría (ej: Próstata, Litiasis, Riñón…)" style={{ ...inp, marginBottom: 8 }} />
+          <div style={{ display: "flex", gap: 5, flexWrap: "wrap", margin: "-2px 0 8px" }}>
+            {SIMBOLOS.filter(([id]) => id !== "cateter").map(([id, nombre]) => (
+              <button key={id} type="button" onClick={() => setForm({ ...form, categoria: nombre })} aria-pressed={form.categoria === nombre} style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "4px 9px", fontSize: "var(--fs-0)", fontWeight: 600, borderRadius: 12, cursor: "pointer", background: form.categoria === nombre ? "var(--fondo-suave)" : "var(--superficie)", color: form.categoria === nombre ? "var(--primario)" : "var(--texto-sec)", border: `0.5px solid ${form.categoria === nombre ? "var(--primario)" : "var(--borde)"}` }}><Simbolo id={id} size={14} />{nombre}</button>
+            ))}
+          </div>
           <input ref={fileRef} type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => { const f = e.target.files?.[0] || null; setForm({ ...form, archivo: f, archivoNombre: f?.name || "" }); }} style={{ display: "none" }} />
           <button onClick={() => fileRef.current?.click()} style={{ width: "100%", padding: "10px", fontSize: "var(--fs-2)", background: "var(--superficie)", color: "var(--primario)", border: "1px dashed var(--primario)", borderRadius: 8, cursor: "pointer", marginBottom: 10, textAlign: "left" }}>📎 {form.archivoNombre || "Seleccionar archivo (PDF o Word)…"}</button>
           <button onClick={subir} disabled={subiendo} style={{ width: "100%", padding: "11px", fontSize: "var(--fs-2)", fontWeight: 700, background: "var(--primario)", color: "var(--texto-inv)", border: "none", borderRadius: 8, cursor: subiendo ? "default" : "pointer", opacity: subiendo ? 0.6 : 1 }}>{subiendo ? "Subiendo…" : "Subir protocolo"}</button>
@@ -3832,7 +3843,7 @@ function ProtocolosPanel({ currentUser, isAdmin, contexto, equipos = [] }) {
       ) : (
         cats.map((c) => (
           <div key={c} style={{ marginBottom: 16 }}>
-            <div style={{ fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--texto-sec)", marginBottom: 6 }}>{c}</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--texto-sec)", marginBottom: 6 }}><span style={{ color: "var(--primario)" }}><Simbolo id={simboloDeTexto(c)} size={20} /></span>{c}</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {porCat[c].map((p) => (
                 <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, background: "var(--fondo-suave)", borderRadius: 10, padding: "10px 12px" }}>
@@ -4297,7 +4308,7 @@ const PRESET_MAPS = {
   ]}
 };
 
-const VERSION = "v3.9.0";
+const VERSION = "v3.11.0";
 
 // ─── Registro de uso ──────────────────────────────────────────────
 // Mide qué funciones se usan de verdad. Antes la actividad se infería de las
@@ -4554,7 +4565,8 @@ function tabsPorRol(rol, pendientesCount = 0, rolClinico = null) {
   const logbook = ["logbook","Logbook"];
   if (rol === "admin") return [["admin",`🛡️ Administración${pendientesCount>0?` (${pendientesCount})`:""}`]];
   if (rol === "enfermeria") return [chat, hospital];              // sin Biblioteca ni Logbook
-  return [chat, hospital, logbook, biblio];                       // urologo, residente, interno
+  // El logbook va segundo: es lo que sirve desde el primer día, sin equipo.
+  return [chat, logbook, hospital, biblio];                       // urologo, residente, interno
 }
 
 
@@ -7228,7 +7240,7 @@ function AdminPanel({ currentUser, setCurrentUser }) {
     registrarEvento(hacerAdmin ? "admin_nombrado" : "admin_quitado", { cuenta: u.id });
     crearNotificacion(u.id, hacerAdmin
       ? "Ahora eres administrador de UroSearch. Cierra la app y vuelve a abrirla para ver la pestaña Admin."
-      : "Ya no eres administrador de UroSearch. Tu perfil y tus datos siguen igual.", "general");
+      : "Ya no eres administrador de UroSearch. Tu perfil y tus datos siguen igual.", "general", hacerAdmin ? { tab: "admin" } : null);
     uroToast(hacerAdmin ? `✓ ${u.nombre} es administrador. Verá la pestaña al volver a abrir la app.` : `✓ ${u.nombre} ya no es administrador.`);
   };
   const cambiarRolClinico = async (u, rol) => {
@@ -9838,8 +9850,7 @@ function HospitalPanel({ pacientes, setPacientes, currentUser, tablaCirugias, se
       {subTab === "interconsultas" && <InterconsultasPanel currentUser={usuarioClinico} contexto={contexto}/>}
       {subTab === "ingresos" && <IngresosPanel currentUser={currentUser} contexto={contexto}/>}
       {subTab === "comites" && <ComitesPanel currentUser={currentUser} contexto={contexto}/>}
-      {subTab === "seguimiento" && <SeguimientoPanel currentUser={usuarioClinico} contexto={contexto}/>}
-      {subTab === "cateteres" && <CateteresPanel currentUser={usuarioClinico} contexto={contexto} equipos={equipos} soloLectura={soloLectura}/>}
+      {subTab === "seguimiento" && <SeguimientoPanel currentUser={usuarioClinico} contexto={contexto} equipos={equipos} soloLectura={soloLectura}/>}
     </div>
   );
 }
@@ -9950,7 +9961,7 @@ function NotasPanel({ currentUser, contexto, equipos }) {
             rm.miembros.forEach(m => {
               const uid = m.perfiles?.id;
               if (uid && uid !== currentUser.id) {
-                crearNotificacion(uid, `Nueva nota del equipo${nueva.titulo.trim() ? `: "${nueva.titulo.trim()}"` : ""} — por ${currentUser.nombre}`, "general");
+                crearNotificacion(uid, `Nueva nota del equipo${nueva.titulo.trim() ? `: "${nueva.titulo.trim()}"` : ""} — por ${currentUser.nombre}`, "general", { tab: "hospital", sub: "notas", contexto });
               }
             });
           }
@@ -10446,6 +10457,22 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
   };
 
   useEffect(() => { cargar(); cargarMiembros(); }, [contexto]);
+  useEffect(() => { cargar(); cargarMiembros(); }, [contexto]);
+
+  // Notificación tocada: abre esa cirugía (navegacion.js).
+  useEffect(() => {
+    const abrir = async () => {
+      if (!aperturaPara(contexto)) return;
+      const id = tomarApertura("cirugia");
+      if (!id) return;
+      let c = tablaCirugias.find((x) => String(x.id) === String(id));
+      if (!c) { try { const { data } = await supabase.from("cirugias").select("*").eq("id", id).maybeSingle(); c = data; } catch {} }
+      if (c) { setSeleccionado(c); setVista("detalle"); } else uroToast("Esa cirugía ya no está en la tabla.");
+    };
+    abrir();
+    window.addEventListener("uro-apertura", abrir);
+    return () => window.removeEventListener("uro-apertura", abrir);
+  }, [tablaCirugias, contexto]);
 
   // ====================================================================
   // SEMANA MOSTRADA (planner)
@@ -10638,7 +10665,7 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
           const rm = await listarMiembros(contexto);
           if (rm.ok) rm.miembros.forEach(m => {
             const uid = m.perfiles?.id;
-            if (uid && uid !== currentUser.id) crearNotificacion(uid, `Cirugía completada: ${cirugia.procedimiento} — ${cirugia.iniciales} (${fmtFecha(cirugia.fecha)}) — por ${currentUser.nombre}`, "cirugia");
+            if (uid && uid !== currentUser.id) crearNotificacion(uid, `Cirugía completada: ${cirugia.procedimiento} — ${cirugia.iniciales} (${fmtFecha(cirugia.fecha)}) — por ${currentUser.nombre}`, "cirugia", { tab: "hospital", sub: "tabla", contexto: cirugia.equipo_id || contexto, cirugia: cirugia.id });
           });
         } catch {}
       }
@@ -10764,7 +10791,7 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
       const miembro = miembrosEquipo.find(m => m.perfiles?.nombre === nombre);
       const uid = miembro?.perfiles?.id;
       if (uid && uid !== currentUser.id) {
-        crearNotificacion(uid, `Te asignaron como primer ayudante: ${cirugia.procedimiento} — ${cirugia.iniciales} (${fmtFecha(cirugia.fecha)} ${cirugia.hora?.slice(0,5)}) — por ${currentUser.nombre}`, "cirugia");
+        crearNotificacion(uid, `Te asignaron como primer ayudante: ${cirugia.procedimiento} — ${cirugia.iniciales} (${fmtFecha(cirugia.fecha)} ${cirugia.hora?.slice(0,5)}) — por ${currentUser.nombre}`, "cirugia", { tab: "hospital", sub: "tabla", contexto: cirugia.equipo_id || contexto, cirugia: cirugia.id });
       }
     }
   };
@@ -11610,6 +11637,15 @@ function PlantillasExamenesModal({ paciente, currentUser, onGuardado, onClose })
 }
 
 // ─── Foto → exámenes: captura múltiple, confirma, extrae con IA y guarda ───
+// Exámenes en texto, para ver si corresponden a un control de Seguimiento.
+function textoDeExamenes(lista) {
+  return lista.map((d) => {
+    const p = d.datos_estructurados?.parametros;
+    const params = p && typeof p === "object" ? Object.entries(p).map(([k, v]) => `${k} ${v}`).join(", ") : "";
+    return `Examen ${d.tipo || ""}: ${d.nombre || ""} del ${d.fecha_examen || "?"}. ${d.resultado || ""} ${params}`.trim();
+  }).join("\n");
+}
+
 function FotoExamenesModal({ paciente, currentUser, onGuardado, onClose }) {
   const [fotos, setFotos] = useState([]);       // dataUrls comprimidos
   const [fase, setFase] = useState("capturar"); // capturar | extrayendo | revisar
@@ -11669,6 +11705,7 @@ function FotoExamenesModal({ paciente, currentUser, onGuardado, onClose }) {
     if (!aGuardar.length) { setError("Marca al menos un examen para guardar."); return; }
     setGuardando(true); setError("");
     let ok = 0;
+    const guardados = [];
     for (const ex of aGuardar) {
       const estructurados = {};
       if (ex.parametros && typeof ex.parametros === "object") {
@@ -11687,10 +11724,13 @@ function FotoExamenesModal({ paciente, currentUser, onGuardado, onClose }) {
         datos_estructurados: estructurados,
       };
       const r = await crearExamen(paciente.id, currentUser.id, datos);
-      if (r.ok) ok++;
+      if (r.ok) { ok++; guardados.push(datos); }
     }
     setGuardando(false);
-    if (ok > 0) { await onGuardado?.(); onClose(); }
+    if (ok > 0) {
+      proponerDesdeTexto({ paciente, texto: textoDeExamenes(guardados), fecha: guardados[0].fecha_examen || hoyLocalISO(), userId: currentUser.id, contexto: paciente.equipo_id || "personal", confirmar: uroConfirm, avisar: uroToast }).catch(() => {});
+      await onGuardado?.(); onClose();
+    }
     else setError("No se pudo guardar. Revisa tu conexión.");
   };
 
@@ -14746,7 +14786,7 @@ const cargarMiembrosEquipo = async () => {
     // Avisar a los encargados cuando se da de alta
     if (nuevoEstado === "alta" && Array.isArray(paciente.encargados)) {
       paciente.encargados.filter(id => id !== currentUser.id).forEach(id => {
-        crearNotificacion(id, `Paciente dado de alta: ${paciente.iniciales}${camaNota(paciente)} — por ${currentUser.nombre}`, "paciente");
+        crearNotificacion(id, `Paciente dado de alta: ${paciente.iniciales}${camaNota(paciente)} — por ${currentUser.nombre}`, "paciente", { tab: "hospital", sub: "pacientes", contexto: paciente.equipo_id || contexto || "personal", paciente: paciente.id });
       });
     }
   };
@@ -14807,7 +14847,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
   setPacientes(prev => prev.map(p => p.id === pacienteId ? result.paciente : p));
   // Notificar a los recién agregados (no a quien se auto-asigna)
   nuevosEncargados.filter(id => !previos.includes(id) && id !== currentUser.id).forEach(id => {
-    crearNotificacion(id, `Te asignaron como encargado del paciente ${paciente?.iniciales || ""}${camaNota(paciente)} — por ${currentUser.nombre}`, "paciente");
+    crearNotificacion(id, `Te asignaron como encargado del paciente ${paciente?.iniciales || ""}${camaNota(paciente)} — por ${currentUser.nombre}`, "paciente", { tab: "hospital", sub: "pacientes", contexto: paciente?.equipo_id || contexto || "personal", paciente: pacienteId });
   });
 };
   const toggleOperado = async () => {
@@ -14928,6 +14968,31 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
       if (y > 0) requestAnimationFrame(() => { if (listaScrollElRef.current) listaScrollElRef.current.scrollTop = y; });
     } catch {}
   }, [pacientes, claveVistaPac]);
+
+  // Notificación tocada: abre ese paciente (navegacion.js). Cuenta como vista
+  // restaurada, para que la restauración no la cierre cuando llegue la lista.
+  useEffect(() => {
+    const abrir = async () => {
+      if (!aperturaPara(contexto)) return;
+      const id = tomarApertura("paciente");
+      if (id) {
+        vistaRestauradaRef.current = true;
+        let p = pacientes.find((x) => String(x.id) === String(id));
+        if (!p) { try { const { data } = await supabase.from("pacientes").select("*").eq("id", id).maybeSingle(); p = data; } catch {} }
+        if (p) abrirFicha(p); else uroToast("Ese paciente ya no está disponible.");
+        return;
+      }
+      const texto = mirarApertura("pacienteEnTexto");
+      if (texto && pacientes.length) {
+        tomarApertura("pacienteEnTexto");
+        const p = pacienteEnTexto(pacientes, texto);
+        if (p) { vistaRestauradaRef.current = true; abrirFicha(p); }
+      }
+    };
+    abrir();
+    window.addEventListener("uro-apertura", abrir);
+    return () => window.removeEventListener("uro-apertura", abrir);
+  }, [pacientes, contexto]);
 
   // El scroll se guarda al ocultar/cerrar la app (no en cada movimiento).
   useEffect(() => {
@@ -15091,7 +15156,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
     setPendientesPaciente(prev => [result.pendiente, ...prev]);
     // Notificar encargados asignados
     nuevoPendientePac.encargados.filter(id => id !== currentUser.id).forEach(id => {
-      crearNotificacion(id, `Te asignaron un pendiente del paciente ${seleccionado.iniciales}: "${nuevoPendientePac.texto.trim().slice(0,70)}" — por ${currentUser.nombre}`, "pendiente");
+      crearNotificacion(id, `Te asignaron un pendiente del paciente ${seleccionado.iniciales}: "${nuevoPendientePac.texto.trim().slice(0,70)}" — por ${currentUser.nombre}`, "pendiente", { tab: "hospital", sub: "pacientes", contexto: seleccionado.equipo_id || contexto || "personal", paciente: seleccionado.id });
     });
     setNuevoPendientePac({ texto: "", prioridad: "normal", fecha_objetivo: "", encargados: [] });
   };
@@ -15104,7 +15169,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
     // Avisar a los encargados cuando se completa
     if (nuevoEstado === "completado" && Array.isArray(p.encargados)) {
       p.encargados.filter(id => id !== currentUser.id).forEach(id => {
-        crearNotificacion(id, `Pendiente completado: "${p.texto.replace(/^\[[^\]]*\]\s*/,"").slice(0,70)}"`, "pendiente");
+        crearNotificacion(id, `Pendiente completado: "${p.texto.replace(/^\[[^\]]*\]\s*/,"").slice(0,70)}"${seleccionado ? ` — ${seleccionado.iniciales}` : ""}`, "pendiente", seleccionado ? { tab: "hospital", sub: "pacientes", contexto: seleccionado.equipo_id || contexto || "personal", paciente: seleccionado.id } : null);
       });
     }
   };
@@ -15155,6 +15220,8 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
 
     const result = await crearEvolucion(seleccionado.id, currentUser.id, texto, tipoEvo);
     if (result.ok) registrarEvento("evolucion_guardada", { tipo: tipoEvo, chars: texto.length });
+    // Si está en Seguimiento y la nota es un control de su sección, propone registrarlo.
+    if (result.ok) proponerDesdeTexto({ paciente: seleccionado, texto, fecha: result.evolucion?.fecha_evolucion || hoyLocalISO(), userId: currentUser.id, contexto: seleccionado.equipo_id || contexto || "personal", confirmar: uroConfirm, avisar: uroToast }).catch(() => {});
     if (!result.ok) {
       // Sin conexión: guarda localmente y encola para sincronizar al reconectar.
       encolar("crearEvolucion", { pacienteId: seleccionado.id, autorId: currentUser.id, texto, tipo: tipoEvo });
@@ -15266,6 +15333,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
 
     const result = await crearExamen(seleccionado.id, currentUser.id, datos);
     if (result.ok) registrarEvento("examen_creado", { tipo: datos.tipo });
+    if (result.ok) proponerDesdeTexto({ paciente: seleccionado, texto: textoDeExamenes([datos]), fecha: datos.fecha_examen, userId: currentUser.id, contexto: seleccionado.equipo_id || contexto || "personal", confirmar: uroConfirm, avisar: uroToast }).catch(() => {});
     if (!result.ok) {
       // Sin conexión: guarda local y encola para sincronizar al reconectar.
       encolar("crearExamen", { pacienteId: seleccionado.id, autorId: currentUser.id, datos });
@@ -15782,7 +15850,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
       <div style={{fontSize:"var(--fs-2)",color:"var(--texto)",marginTop:8,padding:"10px 12px",background:"var(--fondo-suave)",borderRadius:6}}>
         <strong>Diagnóstico:</strong> {seleccionado.diagnostico}
       </div>
-      <AvisoCateter paciente={seleccionado} currentUser={currentUser} contexto={seleccionado.equipo_id || "personal"} soloLectura={soloLectura}/>
+      <AvisoSeguimiento paciente={seleccionado} currentUser={currentUser} contexto={seleccionado.equipo_id || "personal"} soloLectura={soloLectura}/>
       {/* Estado clínico */}
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginTop:6,padding:"10px 12px",background:"var(--fondo-suave)",borderRadius:6}}>
         <span style={{fontSize:"var(--fs-2)",color:"var(--texto)",fontWeight:600}}>Estado del paciente</span>
@@ -17583,7 +17651,7 @@ function NotificationBell({ currentUser }) {
     }
   };
 
-  const iconoTipo = { cirugia: "🔪", paciente: "🛏️", pendiente: "✅", general: "🔔" };
+  const iconoTipo = { cirugia: "🔪", paciente: "🛏️", pendiente: "✅", cateter: "⏰", logbook: "📒", general: "🔔" };
   // El panel va en position:fixed para que no lo recorte el contenedor de la app en el celular
   const top = (btnRef.current?.getBoundingClientRect().bottom || 60) + 6;
 
@@ -17605,12 +17673,22 @@ function NotificationBell({ currentUser }) {
               <button onClick={()=>setAbierto(false)} style={{background:"none",border:"none",fontSize:16,color:"var(--texto-ter)",cursor:"pointer",lineHeight:1,padding:0}}>✕</button>
             </div>
             {notifs.length === 0 && <div style={{padding:"18px 14px",fontSize:"var(--fs-1)",color:"var(--texto-ter)",fontStyle:"italic"}}>Sin notificaciones</div>}
-            {notifs.map(n => (
-              <div key={n.id} style={{padding:"10px 14px",borderBottom:"0.5px solid var(--borde-suave)",background:n.leida?"transparent":"var(--fondo-suave)"}}>
-                <div style={{fontSize:"var(--fs-1)",color:"var(--texto)",lineHeight:1.45,whiteSpace:"pre-wrap",wordBreak:"break-word"}}>{iconoTipo[n.tipo]||"🔔"} {n.texto}</div>
-                <div style={{fontSize:"var(--fs-xs)",color:"var(--texto-ter)",marginTop:3}}>{new Date(n.created_at).toLocaleString("es-CL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</div>
-              </div>
-            ))}
+            {notifs.map(n => {
+              const destino = destinoDeNotificacion(n);
+              const contenido = (
+                <>
+                  <span style={{flex:1,minWidth:0}}>
+                    <span style={{display:"block",fontSize:"var(--fs-1)",color:"var(--texto)",lineHeight:1.45,whiteSpace:"pre-wrap",wordBreak:"break-word"}}>{iconoTipo[n.tipo]||"🔔"} {n.texto}</span>
+                    <span style={{display:"block",fontSize:"var(--fs-xs)",color:"var(--texto-ter)",marginTop:3}}>{new Date(n.created_at).toLocaleString("es-CL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</span>
+                  </span>
+                  {destino && <span aria-hidden="true" style={{flexShrink:0,alignSelf:"center",fontSize:18,color:"var(--texto-ter)"}}>›</span>}
+                </>
+              );
+              const estilo = {display:"flex",gap:10,width:"100%",boxSizing:"border-box",textAlign:"left",padding:"10px 14px",border:"none",borderBottom:"0.5px solid var(--borde-suave)",background:n.leida?"transparent":"var(--fondo-suave)",font:"inherit"};
+              return destino
+                ? <button key={n.id} type="button" onClick={()=>{ setAbierto(false); irA(destino); }} style={{...estilo,cursor:"pointer"}}>{contenido}</button>
+                : <div key={n.id} style={estilo}>{contenido}</div>;
+            })}
           </div>
         </>
       )}
@@ -17767,7 +17845,7 @@ const [loadingPacientes, setLoadingPacientes] = useState(false);
   // ─── Sub-secciones de cada pestaña (viven aquí para que el submenú se
   // despliegue desde la pestaña principal, sin barras extra en los paneles) ───
   const [subTabHospital, setSubTabHospital] = useState(() => {
-    try { return localStorage.getItem("uro_subtab_hospital") || "pacientes"; } catch { return "pacientes"; }
+    try { const v = localStorage.getItem("uro_subtab_hospital"); return v === "cateteres" ? "seguimiento" : v || "pacientes"; } catch { return "pacientes"; }
   });
   // (v3.6.1) Este bloque DEBE ir después de declarar `tab` y `subTabHospital`:
   // el arreglo de dependencias del segundo efecto se evalúa en cada render y,
@@ -17811,7 +17889,7 @@ const [loadingPacientes, setLoadingPacientes] = useState(false);
   const [contexto, setContexto] = useState(() => {
     try { return localStorage.getItem("uro_equipo_preferido") || localStorage.getItem("uro_contexto") || "personal"; } catch { return "personal"; }
   });
-  const cateteresVencidos = useCateteresVencidos(currentUser?.id, contexto, tab === "hospital" && !fnOculta(config, "hosp:cateteres"));
+  const alertasSeguimiento = useAlertasSeguimiento(currentUser?.id, contexto, tab === "hospital" && !fnOculta(config, "hosp:seguimiento"));
   // Equipo con que se abre la app. Vive en el perfil (sirve en todos los
   // dispositivos); localStorage es el espejo para abrir directo en él.
   const [equipoPreferido, setEquipoPreferido] = useState(() => { try { return localStorage.getItem("uro_equipo_preferido") || null; } catch { return null; } });
@@ -17866,7 +17944,7 @@ const [loadingPacientes, setLoadingPacientes] = useState(false);
   useEffect(() => {
     const h = (e) => {
       const s = e.detail?.subtab;
-      if (["pacientes", "tabla", "notas", "prescripciones", "interconsultas", "seguimiento", "cateteres", "ingresos", "comites"].includes(s)) setSubTabHospital(s);
+      if (["pacientes", "tabla", "notas", "prescripciones", "interconsultas", "seguimiento", "ingresos", "comites"].includes(s)) setSubTabHospital(s);
       if (["cirugias", "videos", "preguntas", "medicamentos", "scores", "documentos", "mapas"].includes(s)) setSubTabBiblio(s);
     };
     window.addEventListener("uro-tour-subtab", h);
@@ -17879,7 +17957,6 @@ const [loadingPacientes, setLoadingPacientes] = useState(false);
         (subTabHospital === "notas" && fnOculta(config, "hosp:notas")) ||
         (subTabHospital === "prescripciones" && fnOculta(config, "hosp:prescripciones")) ||
         (subTabHospital === "interconsultas" && fnOculta(config, "hosp:interconsultas")) ||
-        (subTabHospital === "cateteres" && fnOculta(config, "hosp:cateteres")) ||
         (subTabHospital === "seguimiento" && fnOculta(config, "hosp:seguimiento"))) setSubTabHospital("pacientes");
     if ((subTabBiblio === "videos" && fnOculta(config, "biblio:videos")) ||
         (subTabBiblio === "preguntas" && fnOculta(config, "biblio:preguntas")) ||
@@ -17964,6 +18041,82 @@ const [guardandoMapa, setGuardandoMapa] = useState(false);
     window.addEventListener("uro-ir-a-tab", h);
     return () => window.removeEventListener("uro-ir-a-tab", h);
   }, []);
+
+  // ─── Notificación tocada: ir a lo que corresponde (navegacion.js) ───
+  // Aquí se cambia pestaña, sección y equipo; el panel abre el paciente, la
+  // cirugía o el catéter.
+  const irRef = useRef(null);
+  irRef.current = (d) => {
+    if (!d?.tab || !currentUser) return;
+    const admin = currentUser.rol === "admin";
+    if (!admin && !tabsPorRol(currentUser.rol, 0, currentUser.rol_clinico).some(([id]) => id === d.tab)) return;
+    if (!admin && fnOculta(config, "tab:" + d.tab)) {
+      // Pestaña apagada: su sección puede estar como pestaña propia.
+      const propia = d.sub && SUBFUNCIONES_PROMOVIBLES["hosp:" + d.sub] && !fnOculta(config, "hosp:" + d.sub) ? "hosp:" + d.sub : null;
+      if (!propia) { uroToast("Esa sección está desactivada en tu configuración."); return; }
+      setTab(propia);
+    } else setTab(d.tab);
+    if (d.tab === "hospital" && d.contexto) setContexto(d.contexto);
+    if (d.tab === "hospital" && d.sub) setSubTabHospital(d.sub);
+    if (d.tab === "logbook" && d.sub) setSubTabLogbook(d.sub);
+    setSubmenuOpen(false);
+  };
+  useEffect(() => {
+    const h = (e) => irRef.current?.(e.detail);
+    window.addEventListener("uro-ir", h);
+    return () => window.removeEventListener("uro-ir", h);
+  }, []);
+
+  // ─── Notificación tocada en el teléfono (public/push/sw.js) ───
+  // El SW avisa qué se tocó por mensaje, por BroadcastChannel y en una caché que
+  // se lee al volver al frente (en iPhone la app queda congelada y se pierden
+  // mensajes). Con la app cerrada, el aviso llega en la URL (?aviso=).
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    let vivo = true, ultimo = 0;
+    const CANAL = "uro-aviso", CLAVE = "/__uro_aviso";
+    const atender = async (aviso) => {
+      if (!aviso || typeof aviso !== "object" || !aviso.en || aviso.en <= ultimo || Date.now() - aviso.en > 5 * 60000) return;
+      ultimo = aviso.en;
+      try { const c = await caches.open(CANAL); await c.delete(CLAVE); } catch {}
+      const r = await listarNotificaciones(currentUser.id);
+      if (!vivo) return;
+      const n = r.ok ? buscarNotificacion(r.notificaciones, aviso) : null;
+      if (n && !n.leida) supabase.from("notificaciones").update({ leida: true }).eq("id", n.id).then(() => {}, () => {});
+      const destino = destinoDeNotificacion(n || { texto: aviso.texto, tipo: aviso.tipo });
+      if (destino) irA(destino);
+    };
+    const revisarCache = async () => {
+      try { const c = await caches.open(CANAL); const r = await c.match(CLAVE); if (r) atender(await r.json()); } catch {}
+    };
+    try {
+      const q = new URLSearchParams(window.location.search);
+      const crudo = q.get("aviso");
+      if (crudo) {
+        q.delete("aviso");
+        const resto = q.toString();
+        window.history.replaceState(window.history.state, "", window.location.pathname + (resto ? "?" + resto : "") + window.location.hash);
+        atender(JSON.parse(crudo));
+      }
+    } catch {}
+    revisarCache();
+    let canal = null;
+    try { canal = new BroadcastChannel(CANAL); canal.onmessage = (e) => atender(e.data); } catch {}
+    const alMensaje = (e) => { if (e.data?.uroAviso) atender(e.data.uroAviso); };
+    try { navigator.serviceWorker?.addEventListener("message", alMensaje); navigator.serviceWorker?.startMessages?.(); } catch {}
+    const alVolver = () => { if (document.visibilityState === "visible") revisarCache(); };
+    document.addEventListener("visibilitychange", alVolver);
+    window.addEventListener("focus", revisarCache);
+    // Trae la versión nueva del SW de notificaciones sin esperar el día que tarda solo.
+    try { navigator.serviceWorker?.getRegistration?.("/push/")?.then((reg) => reg?.update()).catch(() => {}); } catch {}
+    return () => {
+      vivo = false;
+      try { canal?.close(); } catch {}
+      try { navigator.serviceWorker?.removeEventListener("message", alMensaje); } catch {}
+      document.removeEventListener("visibilitychange", alVolver);
+      window.removeEventListener("focus", revisarCache);
+    };
+  }, [currentUser?.id]);
 
   // Al escanear un protocolo en el Logbook de un paciente que NO está en tus
   // hospitalizados, el Logbook ofrece ingresarlo: llega este evento con los
@@ -19164,8 +19317,7 @@ if (!currentUser) {
         ["ingresos", "📥 Ingresos"],
         ["comites", "🎗️ Comités"],
         ...(!fnOculta(config, "hosp:interconsultas") ? [["interconsultas", "📄 Interconsultas"]] : []),
-        ...(!fnOculta(config, "hosp:seguimiento") ? [["seguimiento", "🔄 Seguimiento"]] : []),
-        ...(!fnOculta(config, "hosp:cateteres") ? [["cateteres", "Catéteres", cateteresVencidos]] : []),
+        ...(!fnOculta(config, "hosp:seguimiento") ? [["seguimiento", "🔄 Seguimiento", alertasSeguimiento]] : []),
         ...(esUrologo && !fnOculta(config, "hosp:prescripciones") ? [["prescripciones", "💊 Recetas y certificados"]] : []),
         ...(!fnOculta(config, "hosp:notas") ? [["notas", "🗒️ Notas"]] : []),
       ],
@@ -19305,7 +19457,7 @@ if (!currentUser) {
             </div>
             {isAdmin && (
               <div style={{borderBottom:"0.5px solid var(--fondo)",paddingBottom:4,marginBottom:4}}>
-                {[["chat","💬 Chat"],["hospital","🏥 Servicio"],["logbook","📓 Logbook"],["conocimiento","📚 Biblioteca"],["admin","🛡️ Administración"]].map(([id,label]) => (
+                {[["chat","💬 Chat"],["logbook","📓 Logbook"],["hospital","🏥 Servicio"],["conocimiento","📚 Biblioteca"],["admin","🛡️ Administración"]].map(([id,label]) => (
                   <button key={id} onClick={()=>{ setMenuOpen(false); setTab(id); }} style={{width:"100%",padding:"8px 14px",fontSize:"var(--fs-2)",textAlign:"left",background:tab===id?"var(--fondo-suave)":"none",border:"none",color:tab===id?"var(--primario)":"var(--texto)",fontWeight:tab===id?700:400,cursor:"pointer",display:"flex",alignItems:"center",gap:8}}>
                     {label}
                   </button>
@@ -19372,9 +19524,9 @@ if (!currentUser) {
               const ico = ICONO_SUBTAB[id];
               return (
                 <button key={id} onClick={()=>{ submenu.elegir(id); setSubmenuOpen(false); }} style={{padding:"11px 12px",fontSize:"var(--fs-2)",textAlign:"left",background:activo?"var(--fondo-suave)":"none",border:"none",color:activo?"var(--primario)":"var(--texto)",borderRadius:8,cursor:"pointer",fontWeight:activo?700:500,display:"flex",alignItems:"center",gap:10}}>
-                  {id === "cateteres" ? <IcoCateter size={18}/> : ico ? <Ico name={ico} size={18}/> : null}
+                  {ico ? <Ico name={ico} size={18}/> : null}
                   <span style={{flex:1}}>{ico ? _soloTexto(label) : label}</span>
-                  {alertas > 0 ? <span style={{fontSize:"var(--fs-0)",fontWeight:700,color:"var(--peligro)",background:"var(--peligro-bg)",borderRadius:9,padding:"2px 8px"}}>{alertas} vencido{alertas === 1 ? "" : "s"}</span> : null}
+                  {alertas > 0 ? <span style={{fontSize:"var(--fs-0)",fontWeight:700,color:"var(--peligro)",background:"var(--peligro-bg)",borderRadius:9,padding:"2px 8px"}}>{alertas} atrasado{alertas === 1 ? "" : "s"}</span> : null}
                   {activo ? <span style={{color:"var(--primario)"}}>✓</span> : null}
                 </button>
               );

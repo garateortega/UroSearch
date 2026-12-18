@@ -129,6 +129,9 @@ export async function eliminarCateter(id) {
     return { ok: true };
   } catch (e) { return { ok: false, error: e.message }; }
 }
+export async function obtenerCateter(id) {
+  try { const { data } = await supabase.from("cateteres").select("*").eq("id", id).maybeSingle(); return data || null; } catch { return null; }
+}
 export const cerrarCateter = (id, cierre, fecha, userId) => actualizarCateter(id, { cierre, fecha_cierre: fecha || null, cerrado_por: userId });
 
 // ─── Leer el catéter de una cirugía ───────────────────────────────

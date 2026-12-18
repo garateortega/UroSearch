@@ -7,9 +7,10 @@ import { guardarSnapshot, leerSnapshot } from "./offlineCache";
 import {
   TIPOS_CATETER, LADOS_CATETER, CON_LADO, DIAS_AL_DIA, DIAS_MAXIMO, DIAS_AVISO,
   hoyISO, sumarDias, diasEntre, fechaCL, nombreCateter, estadoCateter, mismoPaciente,
-  listarCateteres, activosEnMemoria, crearCateter, actualizarCateter, eliminarCateter, cerrarCateter,
+  listarCateteres, activosEnMemoria, crearCateter, actualizarCateter, eliminarCateter, cerrarCateter, obtenerCateter,
   buscarEnLogbook, cirugiasDelPaciente,
 } from "./cateteres";
+import { mirarApertura, tomarApertura, aperturaPara } from "./navegacion";
 
 const NIVEL = {
   verde: { etiqueta: "Al día",      color: "var(--exito)",   fondo: "var(--exito-bg)" },
@@ -251,7 +252,7 @@ function RevisarLogbook({ currentUser, contexto, nombreLista, onCambio, onClose 
 }
 
 // ─── Panel ────────────────────────────────────────────────────────
-export default function CateteresPanel({ currentUser, contexto = "personal", equipos = [], soloLectura = false }) {
+export default function CateteresPanel({ currentUser, contexto = "personal", equipos = [], soloLectura = false, embebido = false, onVolver, avisos = null }) {
   const [filas, setFilas] = useState(null);
   const [error, setError] = useState("");
   const [sinRed, setSinRed] = useState(false);
@@ -274,56 +275,93 @@ export default function CateteresPanel({ currentUser, contexto = "personal", equ
   useEffect(() => { setFilas(null); cargar(); }, [cargar]);
   useEffect(() => { setFiltro("todos"); setBuscar(""); }, [contexto, archivados]);
 
+  // Notificación tocada: abre ese catéter o los vencidos; desde la ficha del
+  // paciente, el formulario ya lleno (navegacion.js).
+  useEffect(() => {
+    const abrir = async () => {
+      if (filas === null || !aperturaPara(contexto)) return;
+      if (archivados && (mirarApertura("filtro") || mirarApertura("cateter") || mirarApertura("nuevoDesde"))) { setArchivados(false); return; }
+      const f = tomarApertura("filtro"), id = tomarApertura("cateter"), pre = tomarApertura("nuevoDesde");
+      if (f) setFiltro(f);
+      if (pre && !soloLectura) setModal({ t: "nuevo", c: { iniciales: pre.iniciales || "", rut: pre.rut || "", ficha_clinica: pre.ficha_clinica || "" } });
+      if (id) {
+        const c = filas.find((x) => String(x.id) === String(id)) || (await obtenerCateter(id));
+        if (c) setModal({ t: "ver", c }); else uroToast("Ese catéter ya no está en la lista.");
+      }
+    };
+    abrir();
+    window.addEventListener("uro-apertura", abrir);
+    return () => window.removeEventListener("uro-apertura", abrir);
+  }, [filas, contexto, archivados, soloLectura]);
+
   const conEstado = useMemo(() => (filas || []).map((c) => ({ c, e: estadoCateter(c) })), [filas]);
   const cuenta = useMemo(() => conEstado.reduce((a, x) => ({ ...a, [x.e.nivel]: a[x.e.nivel] + 1 }), { verde: 0, ambar: 0, rojo: 0 }), [conEstado]);
   const q = sinTildes(buscar).trim(), qn = q.replace(/[^a-z0-9]/g, "");
   const visibles = useMemo(() => {
     const l = conEstado.filter(({ c, e }) => (archivados || filtro === "todos" || e.nivel === filtro) && (!q || sinTildes(c.iniciales).includes(q) || (qn.length >= 3 && [c.rut, c.ficha_clinica].some((x) => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "").includes(qn)))));
-    // Vencidos, por retirar y al día; dentro de cada grupo, primero el más atrasado.
-    const peso = { rojo: 2, ambar: 1, verde: 0 };
+    // Dentro de cada grupo, primero el más atrasado respecto de su plazo.
     const atraso = ({ e }) => (e.faltan === null ? e.dias - DIAS_MAXIMO : -e.faltan);
-    return archivados ? l : l.sort((a, b) => peso[b.e.nivel] - peso[a.e.nivel] || atraso(b) - atraso(a));
+    return archivados ? l : l.sort((a, b) => atraso(b) - atraso(a));
   }, [conEstado, filtro, q, qn, archivados]);
   const total = conEstado.length;
 
-  const tarjeta = (id, etiqueta, n, color) => {
-    const activa = filtro === id;
+  const lista = { border: "0.5px solid var(--borde)", borderRadius: 12, overflow: "hidden", background: "var(--superficie)" };
+  const fila = ({ c, e }) => {
+    const n = NIVEL[e.nivel], plazo = textoPlazo(c, e);
     return (
-      <button key={id} type="button" aria-pressed={activa} onClick={() => setFiltro(activa && id !== "todos" ? "todos" : id)} style={{ minWidth: 0, textAlign: "left", padding: "9px 10px", background: activa ? "var(--fondo-suave)" : "var(--superficie)", border: `1px solid ${activa ? "var(--primario)" : "var(--borde)"}`, borderRadius: 10, cursor: "pointer" }}>
-        <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{etiqueta}</div>
-        <div style={{ fontSize: 20, fontWeight: 700, color, lineHeight: 1.25, fontVariantNumeric: "tabular-nums" }}>{n}</div>
-      </button>
+      <div key={c.id} style={{ display: "flex", alignItems: "stretch", borderTop: "0.5px solid var(--borde)" }}>
+        <button type="button" onClick={() => setModal({ t: "ver", c })} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 12, textAlign: "left", padding: "11px 14px", background: "none", border: "none", cursor: "pointer" }}>
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ display: "block", fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", overflowWrap: "anywhere" }}>{c.iniciales}</span>
+            <span style={{ display: "block", fontSize: "var(--fs-1)", color: "var(--texto-sec)", marginTop: 2, overflowWrap: "anywhere" }}>{[nombreCateter(c), `desde el ${fechaCL(c.fecha_instalacion)}`, c.nota].filter(Boolean).join(" · ")}</span>
+            {!archivados && plazo && <span style={{ display: "block", fontSize: "var(--fs-1)", color: e.nivel === "verde" ? "var(--texto-sec)" : n.color, marginTop: 2 }}>{plazo}</span>}
+          </span>
+          <span style={{ flexShrink: 0, textAlign: "right" }}>
+            {archivados ? (
+              <><span style={{ display: "block", fontSize: "var(--fs-1)", fontWeight: 600, color: "var(--texto)" }}>{CIERRE[c.cierre]}</span><span style={{ display: "block", fontSize: "var(--fs-0)", color: "var(--texto-sec)" }}>{fechaCL(c.fecha_cierre) || "sin fecha"}</span></>
+            ) : (
+              <><span style={{ display: "block", fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--texto)", fontVariantNumeric: "tabular-nums" }}>{plural(e.dias, "día", "días")}</span><span style={{ display: "block", fontSize: "var(--fs-0)", fontWeight: 700, color: n.color }}>{n.etiqueta}</span></>
+            )}
+          </span>
+        </button>
+        {!archivados && !soloLectura && <button type="button" onClick={() => setModal({ t: "cerrar", c })} aria-label={`Registrar retiro de ${c.iniciales}`} style={{ flexShrink: 0, padding: "0 13px", fontSize: "var(--fs-1)", fontWeight: 600, background: "none", color: "var(--primario)", border: "none", borderLeft: "0.5px solid var(--borde)", cursor: "pointer" }}>Se retiró</button>}
+      </div>
     );
   };
+  const GRUPOS_CAT = [["rojo", "Vencidos"], ["ambar", "Por retirar"], ["verde", "Al día"]];
 
   return (
-    <div style={{ flex: 1, overflowY: "auto", padding: "14px 12px 90px", WebkitOverflowScrolling: "touch" }}>
-      <div style={{ maxWidth: 980, margin: "0 auto" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-          <div style={{ fontSize: 18, fontWeight: 700, color: "var(--texto)" }}>{archivados ? "Catéteres cerrados" : "Catéteres"}</div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <button type="button" onClick={() => setArchivados((x) => !x)} style={boton}>{archivados ? "← Activos" : "Cerrados"}</button>
-            {!archivados && !soloLectura && <button type="button" onClick={() => setModal({ t: "logbook" })} style={boton}>Revisar logbook</button>}
-            {!archivados && !soloLectura && <button type="button" onClick={() => setModal({ t: "nuevo" })} style={botonFuerte}>+ Agregar</button>}
+    <div style={embebido ? undefined : { flex: 1, overflowY: "auto", padding: "14px 12px 90px", WebkitOverflowScrolling: "touch" }}>
+      <div style={embebido ? undefined : { maxWidth: 820, margin: "0 auto" }}>
+        {onVolver && <button type="button" onClick={archivados ? () => setArchivados(false) : onVolver} style={{ background: "none", border: "none", color: "var(--texto-sec)", fontSize: "var(--fs-1)", cursor: "pointer", padding: 0, marginBottom: 12 }}>{archivados ? "← Activos" : "← Secciones"}</button>}
+        <div style={{ display: "flex", gap: 12, alignItems: "flex-start", marginBottom: 10 }}>
+          <span style={{ color: "var(--primario)", marginTop: 2 }}><IcoCateter size={30} /></span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 18, fontWeight: 700, color: "var(--texto)" }}>{archivados ? "Catéteres cerrados" : "Catéteres"}</div>
+            <div style={{ ...nota, marginTop: 2 }}>Sin fecha de retiro: al día hasta {DIAS_AL_DIA} días, vencido después de {DIAS_MAXIMO}. Con fecha: por retirar {DIAS_AVISO} días antes.</div>
           </div>
         </div>
+        {!archivados && (
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+            {!soloLectura && <button type="button" onClick={() => setModal({ t: "nuevo" })} style={botonFuerte}>+ Agregar</button>}
+            {!soloLectura && <button type="button" onClick={() => setModal({ t: "logbook" })} style={boton}>Revisar logbook</button>}
+            {avisos}
+            <button type="button" onClick={() => setArchivados(true)} style={boton}>Cerrados</button>
+          </div>
+        )}
 
         {error && <div role="alert" style={{ padding: "10px 12px", marginBottom: 12, fontSize: "var(--fs-1)", background: "var(--peligro-bg)", color: "var(--peligro)", borderRadius: 9 }}>{error}</div>}
         {sinRed && <div style={{ padding: "8px 12px", marginBottom: 12, fontSize: "var(--fs-1)", background: "var(--alerta-bg)", color: "var(--alerta)", borderRadius: 9 }}>Sin conexión: se muestra la última lista guardada en este dispositivo.</div>}
 
         {!archivados && total > 0 && (
-          <>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 7 }}>
-              {tarjeta("todos", "Activos", total, "var(--texto)")}
-              {tarjeta("verde", NIVEL.verde.etiqueta, cuenta.verde, NIVEL.verde.color)}
-              {tarjeta("ambar", NIVEL.ambar.etiqueta, cuenta.ambar, NIVEL.ambar.color)}
-              {tarjeta("rojo", "Vencidos", cuenta.rojo, NIVEL.rojo.color)}
-            </div>
-            <div aria-hidden="true" style={{ display: "flex", gap: 2, height: 6, borderRadius: 3, overflow: "hidden", margin: "8px 0 6px" }}>
-              {["verde", "ambar", "rojo"].filter((n) => cuenta[n]).map((n) => <div key={n} style={{ flex: cuenta[n], background: NIVEL[n].color }} />)}
-            </div>
-            <div style={{ ...nota, marginBottom: 12 }}>Sin fecha de retiro: al día hasta {DIAS_AL_DIA} días y vencido después de {DIAS_MAXIMO}. Con fecha: avisa {DIAS_AVISO} días antes.</div>
-          </>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8, fontSize: "var(--fs-0)", color: "var(--texto-sec)" }}>
+            <span>
+              {cuenta.rojo > 0 && <><span style={{ color: NIVEL.rojo.color, fontWeight: 700 }}>{cuenta.rojo} vencido{cuenta.rojo === 1 ? "" : "s"}</span> · </>}
+              {cuenta.ambar > 0 && <><span style={{ color: NIVEL.ambar.color, fontWeight: 700 }}>{cuenta.ambar} por retirar</span> · </>}
+              {plural(total, "catéter", "catéteres")}
+            </span>
+            {filtro !== "todos" && <button type="button" onClick={() => setFiltro("todos")} style={{ ...boton, padding: "3px 9px", fontSize: "var(--fs-0)" }}>Solo {NIVEL[filtro]?.etiqueta.toLowerCase()} · ver todos</button>}
+          </div>
         )}
 
         {total > 5 && <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar por nombre, RUT o ficha" aria-label="Buscar" style={{ ...campo, marginBottom: 10 }} />}
@@ -339,28 +377,17 @@ export default function CateteresPanel({ currentUser, contexto = "personal", equ
               )}
             </div>
           )
+        ) : archivados ? (
+          <div style={lista}>{visibles.map(fila)}</div>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-            {visibles.map(({ c, e }) => {
-              const n = NIVEL[e.nivel], plazo = textoPlazo(c, e);
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {GRUPOS_CAT.map(([nivel, titulo]) => {
+              const g = visibles.filter((x) => x.e.nivel === nivel);
+              if (!g.length) return null;
               return (
-                <div key={c.id} style={{ display: "flex", alignItems: "stretch", background: "var(--superficie)", border: "0.5px solid var(--borde)", borderRadius: 10, overflow: "hidden" }}>
-                  <button type="button" onClick={() => setModal({ t: "ver", c })} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 11, textAlign: "left", padding: "11px 12px", background: "none", border: "none", cursor: "pointer" }}>
-                    <span style={{ flexShrink: 0, color: archivados ? "var(--texto-ter)" : n.color, display: "flex" }}><IcoCateter size={24} /></span>
-                    <span style={{ flex: 1, minWidth: 0 }}>
-                      <span style={{ display: "block", fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", overflowWrap: "anywhere" }}>{c.iniciales}</span>
-                      <span style={{ display: "block", fontSize: "var(--fs-1)", color: "var(--texto-sec)", marginTop: 2, overflowWrap: "anywhere" }}>{[nombreCateter(c), fechaCL(c.fecha_instalacion), c.nota].filter(Boolean).join(" · ")}</span>
-                      {!archivados && plazo && <span style={{ display: "block", fontSize: "var(--fs-1)", color: e.nivel === "verde" ? "var(--texto-sec)" : n.color, marginTop: 2 }}>{plazo}</span>}
-                    </span>
-                    <span style={{ flexShrink: 0, textAlign: "right" }}>
-                      {archivados ? (
-                        <><span style={{ display: "block", fontSize: "var(--fs-1)", fontWeight: 600, color: "var(--texto)" }}>{CIERRE[c.cierre]}</span><span style={{ display: "block", fontSize: "var(--fs-0)", color: "var(--texto-sec)" }}>{fechaCL(c.fecha_cierre) || "sin fecha"}</span></>
-                      ) : (
-                        <><span style={{ display: "block", fontSize: "var(--fs-2)", fontWeight: 700, color: "var(--texto)", fontVariantNumeric: "tabular-nums" }}>{plural(e.dias, "día", "días")}</span><span style={{ display: "block", fontSize: "var(--fs-0)", fontWeight: 700, color: n.color }}>{n.etiqueta}</span></>
-                      )}
-                    </span>
-                  </button>
-                  {!archivados && !soloLectura && <button type="button" onClick={() => setModal({ t: "cerrar", c })} aria-label={`Registrar retiro de ${c.iniciales}`} style={{ flexShrink: 0, padding: "0 13px", fontSize: "var(--fs-1)", fontWeight: 600, background: "none", color: "var(--primario)", border: "none", borderLeft: "0.5px solid var(--borde)", cursor: "pointer" }}>Se retiró</button>}
+                <div key={nivel} style={lista}>
+                  <div style={{ padding: "8px 14px", fontSize: "var(--fs-0)", fontWeight: 700, letterSpacing: 0.3, textTransform: "uppercase", color: nivel === "verde" ? "var(--texto-sec)" : NIVEL[nivel].color }}>{titulo} · {g.length}</div>
+                  {g.map(fila)}
                 </div>
               );
             })}
@@ -368,7 +395,7 @@ export default function CateteresPanel({ currentUser, contexto = "personal", equ
         )}
       </div>
 
-      {modal?.t === "nuevo" && <FormCateter onClose={() => setModal(null)} onGuardar={async (d) => { const r = await crearCateter(d, currentUser.id, contexto); if (r.ok) { uroToast("✓ Catéter agregado"); setModal(null); cargar(); } return r; }} />}
+      {modal?.t === "nuevo" && <FormCateter inicial={modal.c} onClose={() => setModal(null)} onGuardar={async (d) => { const r = await crearCateter(d, currentUser.id, contexto); if (r.ok) { uroToast("✓ Catéter agregado"); setModal(null); cargar(); } return r; }} />}
       {modal?.t === "ver" && <DetalleCateter cateter={modal.c} todos={filas || []} currentUser={currentUser} contexto={contexto} soloLectura={soloLectura} onCambio={cargar} onClose={() => setModal(null)} />}
       {modal?.t === "cerrar" && <CerrarCateter cateter={modal.c} currentUser={currentUser} contexto={contexto} onClose={() => setModal(null)} onListo={() => { setModal(null); cargar(); }} />}
       {modal?.t === "logbook" && <RevisarLogbook currentUser={currentUser} contexto={contexto} nombreLista={nombreLista} onCambio={cargar} onClose={() => setModal(null)} />}
