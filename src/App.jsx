@@ -28,7 +28,10 @@ import { uroToast, uroConfirm, UroDialogHost } from "./ui";
 import LogbookPanel from "./LogbookPanel";
 import InterconsultasPanel from "./InterconsultasPanel";
 import SeguimientoPanel, { resumenSeguimientoParaIA, AvisoSeguimiento, useAlertasSeguimiento } from "./SeguimientoPanel";
-import { proponerDesdeTexto } from "./seguimiento";
+import { proponerDesdeTexto, cargarSeguimiento } from "./seguimiento";
+import TarjetaAccion, { TarjetaApertura } from "./AccionUros";
+import { pareceOrden, prepararOrden, avisarPendientes, pareceApertura, resolverApertura } from "./acciones";
+import { usePendientesServicio, BloquePendientes, MarcaPendientes } from "./pendientes";
 import { Simbolo, simboloDeTexto, SIMBOLOS } from "./simbolos";
 import { irA, tomarApertura, mirarApertura, aperturaPara, destinoDeNotificacion, buscarNotificacion, pacienteEnTexto } from "./navegacion";
 import { activarPush, desactivarPush, pushActivo, pushSoportado, esIOS, estaInstalada } from "./push";
@@ -3749,6 +3752,15 @@ function ProtocolosPanel({ currentUser, isAdmin, contexto, equipos = [] }) {
   const [form, setForm] = useState({ titulo: "", categoria: "", archivo: null, archivoNombre: "" });
   const [abriendo, setAbriendo] = useState(null);
   const fileRef = useRef(null);
+  // v3.13.0: «abre el protocolo de…» desde el chat lo deja arriba, listo para
+  // abrir (abrir el archivo solo, sin un toque, lo bloquean los navegadores).
+  const [foco, setFoco] = useState(null);
+  useEffect(() => {
+    const f = () => { const id = tomarApertura("protocolo"); if (id) { setFoco(String(id)); setBusqueda(""); } };
+    f();
+    window.addEventListener("uro-apertura", f);
+    return () => window.removeEventListener("uro-apertura", f);
+  }, []);
 
   // Equipo destino: en contexto de equipo el protocolo queda de ese equipo; en
   // contexto personal quedaría global, y eso sigue reservado al admin.
@@ -3816,6 +3828,20 @@ function ProtocolosPanel({ currentUser, isAdmin, contexto, equipos = [] }) {
   return (
     <div style={{ padding: 16 }}>
       <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="🔍 Buscar protocolo…" style={{ ...inp, marginBottom: 12 }} />
+      {(() => {
+        const enFoco = foco ? items.find((p) => String(p.id) === foco) : null;
+        if (!enFoco) return null;
+        return (
+          <div data-foco-protocolo={enFoco.id} style={{ display: "flex", alignItems: "center", gap: 10, border: "1.5px solid var(--primario)", borderRadius: 12, padding: "12px 14px", background: "var(--superficie)", marginBottom: 14 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginBottom: 2 }}>{enFoco.categoria || "General"}</div>
+              <div style={{ fontSize: "var(--fs-3)", fontWeight: 700, color: "var(--texto)" }}>{iconoArchivo(enFoco)} {enFoco.titulo}</div>
+            </div>
+            <button onClick={() => abrir(enFoco)} style={{ padding: "9px 16px", fontSize: "var(--fs-2)", fontWeight: 700, borderRadius: 8, border: "none", background: "var(--primario)", color: "var(--texto-inv)", cursor: "pointer", whiteSpace: "nowrap" }}>{abriendo === enFoco.id ? "…" : "Abrir ↗"}</button>
+            <button onClick={() => setFoco(null)} aria-label="Quitar" style={{ background: "none", border: "none", color: "var(--texto-ter)", cursor: "pointer", fontSize: 16 }}>✕</button>
+          </div>
+        );
+      })()}
 
       {puedeSubir && (
         <div style={{ border: "0.5px solid var(--borde)", borderRadius: 12, padding: 14, background: "var(--superficie)", marginBottom: 16 }}>
@@ -3868,6 +3894,12 @@ function ScoresPanel() {
   const [abierto, setAbierto] = useState(null);
   const score = SCORES.find(s => s.id === abierto);
   useBackClose(!!abierto, () => setAbierto(null));
+  useEffect(() => {
+    const f = () => { const id = tomarApertura("score"); if (id && SCORES.some((s) => s.id === id)) setAbierto(id); };
+    f();
+    window.addEventListener("uro-apertura", f);
+    return () => window.removeEventListener("uro-apertura", f);
+  }, []);
 
   if (score) {
     return (
@@ -4308,7 +4340,7 @@ const PRESET_MAPS = {
   ]}
 };
 
-const VERSION = "v3.11.0";
+const VERSION = "v3.13.0";
 
 // ─── Registro de uso ──────────────────────────────────────────────
 // Mide qué funciones se usan de verdad. Antes la actividad se infería de las
@@ -4993,6 +5025,9 @@ function PortadaChat({ nombre, onPregunta }) {
             >{p}</button>
           ))}
         </div>
+      </div>
+      <div style={{fontSize:"var(--fs-0)", color:"var(--texto-ter)", textAlign:"center", maxWidth: movil ? 380 : 560, lineHeight:1.45, padding:"0 8px"}}>
+        También puedes pedirme cosas: «agrega pendiente a Juan Pérez: pedir urocultivo», «hospitaliza a…», «agrégalo a la tabla del jueves», o abrir: «abre el protocolo de cólico renal», «ponme el video de RIRS». Antes de guardar algo te lo muestro.
       </div>
     </div>
   );
@@ -8676,6 +8711,12 @@ function CirugiasBiblioteca() {
   useBackClose(!!seleccionado, () => setSeleccionado(null));
   const [busqueda, setBusqueda] = useState("");
   const [filtro, setFiltro] = usePersistedState("uro_cir_filtro", "Todas");
+  useEffect(() => {
+    const f = () => { const id = tomarApertura("tecnica"); const p = id && PROTOCOLOS_CIRUGIAS.find((x) => String(x.id) === String(id)); if (p) setSeleccionado(p); };
+    f();
+    window.addEventListener("uro-apertura", f);
+    return () => window.removeEventListener("uro-apertura", f);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtrados = PROTOCOLOS_CIRUGIAS.filter(p => {
     const matchCat = filtro === "Todas" || p.categoria === filtro;
@@ -13802,6 +13843,7 @@ function PacientesPanel({ puedeCertificar = false, pacientes, setPacientes, curr
   const [mostrarExAntiguos, setMostrarExAntiguos] = useState(false);
   const [pendientesPaciente, setPendientesPaciente] = useState([]);
   const [nuevoPendientePac, setNuevoPendientePac] = useState({ texto: "", prioridad: "normal", fecha_objetivo: "", encargados: [] });
+  const pend = usePendientesServicio(currentUser?.id, contexto); // v3.12.0: bloque «Pendientes» y marca en las tarjetas
   const [abrirFormPendiente, setAbrirFormPendiente] = useState(false);
   const [abrirFormEvo, setAbrirFormEvo] = useState(false);
   const [abrirFormExamen, setAbrirFormExamen] = useState(false);
@@ -15154,6 +15196,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
     const result = await crearPendiente(datos);
     if (!result.ok) return uroToast("Error: " + result.error);
     setPendientesPaciente(prev => [result.pendiente, ...prev]);
+    avisarPendientes();
     // Notificar encargados asignados
     nuevoPendientePac.encargados.filter(id => id !== currentUser.id).forEach(id => {
       crearNotificacion(id, `Te asignaron un pendiente del paciente ${seleccionado.iniciales}: "${nuevoPendientePac.texto.trim().slice(0,70)}" — por ${currentUser.nombre}`, "pendiente", { tab: "hospital", sub: "pacientes", contexto: seleccionado.equipo_id || contexto || "personal", paciente: seleccionado.id });
@@ -15166,6 +15209,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
     const result = await actualizarPendiente(p.id, { estado: nuevoEstado });
     if (!result.ok) return uroToast("Error: " + result.error);
     setPendientesPaciente(prev => prev.map(x => x.id === p.id ? result.pendiente : x));
+    avisarPendientes();
     // Avisar a los encargados cuando se completa
     if (nuevoEstado === "completado" && Array.isArray(p.encargados)) {
       p.encargados.filter(id => id !== currentUser.id).forEach(id => {
@@ -17005,6 +17049,10 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
         </div>
       )}
 
+      {(!loadingPacientes || pacientes.length > 0) && filtroEstado !== "alta" && (
+        <BloquePendientes pend={pend} pacientes={pacientes} currentUser={currentUser} contexto={contexto} soloLectura={soloLectura} onAbrirPaciente={abrirFicha} notificar={crearNotificacion} />
+      )}
+
       {/* CAUSA RAÍZ del "vuelve al primer paciente": mientras loading era true
           la lista completa se DESMONTABA y un spinner ocupaba su lugar. La
           altura del contenedor colapsaba, el navegador recortaba el scroll a 0,
@@ -17121,7 +17169,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
                         style={{background:p.estado==="activo"?"var(--fondo-suave)":"var(--neutro-bg)",borderRadius:6,padding:"10px 12px",cursor:"pointer",borderLeft:`3px solid ${p.estado==="activo"?"var(--primario)":"var(--neutro)"}`,touchAction:orientacionPac==="horizontal"?"pan-x pan-y":"pan-y",userSelect:"none",WebkitUserSelect:"none",WebkitTouchCallout:"none",opacity:dragPos&&dragPacRef.current?.id===p.id?0.4:1}}>
                         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4}}>
                           <div style={{fontSize:"var(--fs-2)",fontWeight:600,color:"var(--texto)"}}>
-                            {p.iniciales} <span style={{fontSize:"var(--fs-3)",fontWeight:700,color:p.sexo==="F"?"var(--chip-rosa)":"var(--primario)"}}>{p.sexo==="F"?"♀":"♂"}</span>{p.estado_clinico && <span style={{marginLeft:5,fontSize:"var(--fs-2)"}} title={p.estado_clinico}>{p.estado_clinico==="estable"?"🟢":p.estado_clinico==="regular"?"🟡":p.estado_clinico==="cuidado"?"🔴":""}</span>}{p.operado && <span style={{marginLeft:4}} title="Operado">🔪</span>}
+                            {p.iniciales} <span style={{fontSize:"var(--fs-3)",fontWeight:700,color:p.sexo==="F"?"var(--chip-rosa)":"var(--primario)"}}>{p.sexo==="F"?"♀":"♂"}</span>{p.estado_clinico && <span style={{marginLeft:5,fontSize:"var(--fs-2)"}} title={p.estado_clinico}>{p.estado_clinico==="estable"?"🟢":p.estado_clinico==="regular"?"🟡":p.estado_clinico==="cuidado"?"🔴":""}</span>}{p.operado && <span style={{marginLeft:4}} title="Operado">🔪</span>}<MarcaPendientes info={pend.porPaciente[p.id]}/>
                           </div>
                           <div style={{display:"flex",alignItems:"center",gap:6}}>
                             {!soloLectura && <div
@@ -18052,13 +18100,15 @@ const [guardandoMapa, setGuardandoMapa] = useState(false);
     if (!admin && !tabsPorRol(currentUser.rol, 0, currentUser.rol_clinico).some(([id]) => id === d.tab)) return;
     if (!admin && fnOculta(config, "tab:" + d.tab)) {
       // Pestaña apagada: su sección puede estar como pestaña propia.
-      const propia = d.sub && SUBFUNCIONES_PROMOVIBLES["hosp:" + d.sub] && !fnOculta(config, "hosp:" + d.sub) ? "hosp:" + d.sub : null;
+      const pref = d.tab === "conocimiento" ? "biblio:" : "hosp:";
+      const propia = d.sub && SUBFUNCIONES_PROMOVIBLES[pref + d.sub] && !fnOculta(config, pref + d.sub) ? pref + d.sub : null;
       if (!propia) { uroToast("Esa sección está desactivada en tu configuración."); return; }
       setTab(propia);
     } else setTab(d.tab);
     if (d.tab === "hospital" && d.contexto) setContexto(d.contexto);
     if (d.tab === "hospital" && d.sub) setSubTabHospital(d.sub);
     if (d.tab === "logbook" && d.sub) setSubTabLogbook(d.sub);
+    if (d.tab === "conocimiento" && d.sub) setSubTabBiblio(d.sub);
     setSubmenuOpen(false);
   };
   useEffect(() => {
@@ -18933,8 +18983,30 @@ if (imgsResult.ok) {
  // v2: el armado del contexto (biblioteca, pacientes, tabla, logbook, protocolos)
  // vive en la Edge Function (supabase/functions/chat-ia). La app manda el
  // historial y el modo, y muestra lo que llega.
+ // v3.13.0 · «Abre el protocolo de…», «ponme el video de…», «abre el IPSS»,
+ // «abre la ficha de…»: se busca por título y se abre la sección.
+ const tabPermitido = (t) => currentUser?.rol === "admin" || (tabsPorRol(currentUser?.rol, 0, currentUser?.rol_clinico).some(([id]) => id === t) && !fnOculta(config, "tab:" + t));
+ const puedeAbrir = (sub) => {
+   if (["protocolos", "videos", "scores", "cirugias"].includes(sub)) return tabPermitido("conocimiento") && (sub === "cirugias" || !fnOculta(config, "biblio:" + sub));
+   if (["paciente", "seguimiento", "tabla"].includes(sub)) return !adminPuro && tabPermitido("hospital") && (sub !== "tabla" || !fnOculta(config, "hosp:tabla"));
+   if (sub === "logbook") return tabPermitido("logbook");
+   return false;
+ };
+ const fuentesApertura = () => ({
+   listarProtocolos, videos, cirugias: PROTOCOLOS_CIRUGIAS, scores: SCORES, puede: puedeAbrir,
+   secciones: async (u, c) => ((await cargarSeguimiento(u, c)).secciones || []),
+ });
+ const abrirResultado = (r) => {
+   if (!r?.destino) return;
+   irA(r.destino);
+   if (r.sub === "videos") { const v = videos.find(x => String(x.id) === String(r.id)); if (v) setPlayingVideo(v); }
+ };
+ const preguntarSinOrden = (texto) => { window.__uroSaltarOrden = true; sendMsg(texto); };
+
  const sendMsg = async (textoDirecto) => {
   const txt = (typeof textoDirecto === "string" ? textoDirecto : input).trim();
+  const saltarOrden = !!window.__uroSaltarOrden;
+  window.__uroSaltarOrden = false;
   if (!txt || loading) return;
 
   const newMsgs = [...messages, {role:"user", content:txt}];
@@ -18942,6 +19014,39 @@ if (imgsResult.ok) {
   setInput("");
   setLoading(true);
   setEstadoUros("");
+
+  // v3.13.0 · Aperturas: sin IA ni confirmación (abrir no guarda nada). Si
+  // no calza con nada y no se nombró una sección, sigue como consulta.
+  const ap = currentUser && !saltarOrden ? pareceApertura(txt) : null;
+  if (ap) {
+    let res = null;
+    try { res = await resolverApertura(ap, { userId: currentUser.id, contexto: contexto || "personal", fuentes: fuentesApertura() }); } catch { res = null; }
+    if (res) {
+      setMessages(prev => [...prev.map((m, i) => (i === prev.length - 1 && m.role === "user" && m.content === txt ? { ...m, orden: true } : m)), { role: "assistant", content: "", accion: { ...res, texto: txt } }]);
+      setLoading(false);
+      setEstadoUros("");
+      if (res.estado === "abierto" && res.elegido) abrirResultado(res.elegido);
+      registrarEvento("uros_abrir", { seccion: res.elegido?.sub || res.seccion || "", estado: res.estado });
+      return;
+    }
+  }
+
+  // v3.12.0 · Órdenes («agrega pendiente a…», «hospitaliza a…», «agrégalo a
+  // la tabla…»): Uros arma la acción en una tarjeta para revisar. Nada se
+  // guarda sin confirmar. Si no era una orden, sigue la consulta normal.
+  if (currentUser && !adminPuro && !saltarOrden && pareceOrden(txt)) {
+    setEstadoUros("Preparando…");
+    let orden = null;
+    try { orden = await prepararOrden(txt, { userId: currentUser.id, contexto: contexto || "personal", token: await tokenFuncionIA() }); } catch { orden = null; }
+    if (orden) {
+      setMessages(prev => [...prev.map((m, i) => (i === prev.length - 1 && m.role === "user" && m.content === txt ? { ...m, orden: true } : m)), { role: "assistant", content: "", accion: orden }]);
+      setLoading(false);
+      setEstadoUros("");
+      registrarEvento("uros_orden", { tipo: orden.tipo, con_paciente: !!orden.pacienteId });
+      return;
+    }
+    setEstadoUros("");
+  }
 
   // Perro guardián: si algo se cuelga, siempre hay una respuesta y el input se libera.
   let respondido = false;
@@ -18996,7 +19101,7 @@ if (imgsResult.ok) {
     conversacionPromise.catch(() => {});
 
     const videosRelevantes = esCharla ? [] : buscarVideosRelevantes(txt);
-    const apiMsgs = newMsgs.map(m => ({ role: m.role, content: m.content }));
+    const apiMsgs = newMsgs.filter(m => !m.orden && !m.accion).map(m => ({ role: m.role, content: m.content }));
     const token = sesionActiva?.access_token || await tokenFuncionIA();
 
     // Lo que llega por los eventos "urosearch" mientras se escribe la respuesta.
@@ -19643,6 +19748,16 @@ if (!currentUser) {
   // En la portada el saludo va dentro de PortadaChat, no como burbuja duplicada
   const esPortada = messages.length === 1 && messages[0].role === "assistant" && !adminPuro;
   if (esPortada && i === 0) return null;
+  if (m.accion?.tipo === "abrir") return (
+    <TarjetaApertura key={m.accion.id} accion={m.accion} avatar={<UrosAvatar size={30}/>} onAbrir={abrirResultado} onPreguntar={preguntarSinOrden}
+      onCambio={(a) => setMessages(prev => prev.map(x => (x.accion?.id === a.id ? { ...x, accion: a } : x)))} />
+  );
+  if (m.accion) return (
+    <TarjetaAccion key={m.accion.id} accion={m.accion} currentUser={currentUser} equipos={equipos}
+      soloLectura={rolEfectivo(currentUser) === "interno"} avatar={<UrosAvatar size={30}/>}
+      ayudas={{ crearNotificacion, setPacientes, setTablaCirugias, servicios: (misServiciosLista || []).map(x => x?.nombre).filter(Boolean) }}
+      onCambio={(a) => setMessages(prev => prev.map(x => (x.accion?.id === a.id ? { ...x, accion: a } : x)))} />
+  );
   const conFeedback = m.role === "assistant" && !m.streaming && i > 0; // el saludo inicial no se evalúa
   return (
     <Fragment key={i}>
