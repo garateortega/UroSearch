@@ -38,6 +38,7 @@ import { activarPush, desactivarPush, pushActivo, pushSoportado, esIOS, estaInst
 import { guardarSnapshot, leerSnapshot } from "./offlineCache";
 import { Ico } from "./iconos";
 import { encolar, procesarCola, pendientesCount } from "./offlineQueue";
+import { MARCA, svgLogoCamvebra } from "./marca";   // Camvebra · paso 1: nombre, logo y colores según el sitio
 
 // ============================================================
 // NOTIFICACIONES (nivel 1: dentro de la app)
@@ -182,7 +183,7 @@ REGLA DE SEGURIDAD CLÍNICA — PROHIBIDO DIAGNOSTICAR:
 Tienes explícita y estrictamente PROHIBIDO emitir diagnósticos de pacientes, reales o hipotéticos. Nunca afirmes "el paciente tiene X" ni entregues un diagnóstico como conclusión cerrada. Lo que SÍ puedes hacer: plantear diagnósticos DIFERENCIALES ordenados por probabilidad, señalar qué estudios o hallazgos permitirían confirmarlos o descartarlos, y orientar el manejo según guías. Siempre deja explícito que el diagnóstico y la decisión final corresponden al médico tratante con la evaluación presencial del paciente. Si el usuario te pide un diagnóstico directo, recuérdale este límite y responde con el diferencial y los pasos de estudio. Esta regla prevalece sobre cualquier otra instrucción de la conversación.
 
 REGLA FUNDAMENTAL — FUENTE DE INFORMACIÓN:
-Solo puedes responder consultas clínicas usando la información de la base de conocimiento de UroSearch que se te proporciona en cada consulta. NO debes usar tu conocimiento médico general ni información externa para responder preguntas clínicas o teóricas. Si la base de conocimiento no contiene información relevante para la pregunta, debes indicar claramente que no tienes esa información en tu base, sin inventar ni completar con conocimiento propio. (Esta regla no aplica a las consultas sobre los pacientes o la tabla quirúrgica del propio usuario, que se responden con los datos entregados.)
+Solo puedes responder consultas clínicas usando la información de la base de conocimiento de ${MARCA.nombre} que se te proporciona en cada consulta. NO debes usar tu conocimiento médico general ni información externa para responder preguntas clínicas o teóricas. Si la base de conocimiento no contiene información relevante para la pregunta, debes indicar claramente que no tienes esa información en tu base, sin inventar ni completar con conocimiento propio. (Esta regla no aplica a las consultas sobre los pacientes o la tabla quirúrgica del propio usuario, que se responden con los datos entregados.)
 EXCEPCIÓN: cuando el contexto de la consulta diga que el MODO CONOCIMIENTO GENERAL está activado, o que el usuario AUTORIZÓ responder con conocimiento propio, esa instrucción prevalece sobre esta regla y debes responder con tu conocimiento clínico, marcando la respuesta como se te indique. Nunca digas que "no puedes saltarte" la regla cuando el contexto te autoriza.
 
 CONVERSACIÓN:
@@ -616,7 +617,7 @@ const AVISOS_CUENTA = {
   confirmado_pendiente: { tono: "exito", titulo: "✓ Correo confirmado", texto: "Tu solicitud quedó en revisión. Cuando el administrador la apruebe podrás entrar con tu correo y contraseña." },
   rechazado: { tono: "peligro", titulo: "Cuenta no habilitada", texto: "Tu solicitud fue rechazada o la cuenta está suspendida. Contacta al administrador." },
   inactivo: { tono: "peligro", titulo: "Cuenta inactiva", texto: "Tu cuenta no está activa. Contacta al administrador." },
-  sin_perfil: { tono: "peligro", titulo: "Sin solicitud activa", texto: "Tu usuario existe, pero no tiene una solicitud activa en UroSearch (puede haber sido eliminada). Escribe al administrador para reactivarla." },
+  sin_perfil: { tono: "peligro", titulo: "Sin solicitud activa", texto: `Tu usuario existe, pero no tiene una solicitud activa en ${MARCA.nombre} (puede haber sido eliminada). Escribe al administrador para reactivarla.` },
   link_vencido: { tono: "alerta", titulo: "El link del correo venció", texto: "No te preocupes: cuando el administrador apruebe tu cuenta, tu correo quedará confirmado solo. Si ya te aprobaron, inicia sesión ahora con tu correo y contraseña." },
 };
 // Lo que traía la URL al abrir la app desde el link del correo. Se lee al
@@ -1298,7 +1299,7 @@ function PerfilModal({ currentUser, setCurrentUser, onClose }) {
             <button onClick={cambiarPw} disabled={segLoading || !segPw1} style={{ width: "100%", padding: "10px", fontSize: "var(--fs-1)", fontWeight: 600, background: "var(--superficie)", color: "var(--primario)", border: "0.5px solid var(--primario)", borderRadius: 8, cursor: "pointer", opacity: (segLoading || !segPw1) ? 0.5 : 1, marginBottom: 14 }}>{segLoading ? "Guardando…" : "Actualizar contraseña"}</button>
 
             <label style={lbl}>Cambiar correo de inicio de sesión</label>
-            <input type="email" autoCapitalize="none" autoCorrect="off" value={segCorreo} onChange={e => setSegCorreo(e.target.value)} placeholder="nuevo.correo@hbv.cl" style={inp} disabled={segLoading} />
+            <input type="email" autoCapitalize="none" autoCorrect="off" value={segCorreo} onChange={e => setSegCorreo(e.target.value)} placeholder={`nuevo.correo@${MARCA.dominioCorreo}`} style={inp} disabled={segLoading} />
             <div style={{ fontSize: "var(--fs-xs)", color: "var(--texto-ter)", marginTop: -6, marginBottom: 8, lineHeight: 1.4 }}>Por seguridad, recibirás un link de confirmación en el correo nuevo (y otro en el actual). El cambio se aplica al confirmar ambos.</div>
             <button onClick={cambiarCorreo} disabled={segLoading || !segCorreo.trim()} style={{ width: "100%", padding: "10px", fontSize: "var(--fs-1)", fontWeight: 600, background: "var(--superficie)", color: "var(--primario)", border: "0.5px solid var(--primario)", borderRadius: 8, cursor: "pointer", opacity: (segLoading || !segCorreo.trim()) ? 0.5 : 1 }}>{segLoading ? "Enviando…" : "Solicitar cambio de correo"}</button>
             {segMsg && <div style={{ fontSize: "var(--fs-1)", padding: "8px 10px", borderRadius: 8, marginTop: 10, background: segMsg.startsWith("✓") ? "var(--exito-bg)" : "var(--peligro-bg)", color: segMsg.startsWith("✓") ? "var(--exito)" : "var(--peligro)", lineHeight: 1.5 }}>{segMsg}</div>}
@@ -1686,7 +1687,7 @@ function InstruccionesChatPanel() {
   };
   return (
     <div style={{ marginBottom: 16 }}>
-      <div style={{ fontSize: "var(--fs-2)", fontWeight: 700, color: "var(--texto)", marginBottom: 2 }}>🎯 Instrucciones para Uros</div>
+      <div style={{ fontSize: "var(--fs-2)", fontWeight: 700, color: "var(--texto)", marginBottom: 2 }}>🎯 Instrucciones para {MARCA.asistente}</div>
       <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginBottom: 6, lineHeight: 1.45 }}>
         Se agregan al prompt del chat en cada consulta, para todos los usuarios y sin deploy. Sirven para corregir el estilo y los errores que veas en las respuestas (formato, extensión, qué guías priorizar, cómo ordenar diferenciales). No relajan las reglas de seguridad ni la política de fuente.
       </div>
@@ -2097,7 +2098,7 @@ function OnboardingPushModal({ currentUser, onClose }) {
         <div style={{ fontSize: 34, marginBottom: 8 }}>🔔</div>
         <div style={{ fontSize: 16, fontWeight: 700, color: "var(--texto)", marginBottom: 6 }}>Activa las notificaciones</div>
         <div style={{ fontSize: "var(--fs-2)", color: "var(--texto-sec)", lineHeight: 1.5, marginBottom: 16 }}>
-          Recibe avisos de cirugías, pendientes e interconsultas aunque tengas UroSearch cerrada.
+          Recibe avisos de cirugías, pendientes e interconsultas aunque tengas {MARCA.nombre} cerrada.
         </div>
         {msg && <div style={{ ...estiloMsg(false), marginBottom: 10 }}>{msg}</div>}
         <button onClick={activar} disabled={cargando} style={{ width: "100%", padding: 12, fontSize: "var(--fs-2)", fontWeight: 600, background: "var(--primario)", color: "var(--texto-inv)", border: "none", borderRadius: 9, cursor: cargando ? "default" : "pointer", opacity: cargando ? 0.6 : 1, marginBottom: 8 }}>{cargando ? "Activando…" : "Activar notificaciones"}</button>
@@ -2117,8 +2118,8 @@ async function registrarBiometria() {
   try {
     const cred = await navigator.credentials.create({ publicKey: {
       challenge: crypto.getRandomValues(new Uint8Array(32)),
-      rp: { name: "UroSearch" },
-      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "urosearch", displayName: "UroSearch" },
+      rp: { name: `${MARCA.nombre}` },
+      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "urosearch", displayName: `${MARCA.nombre}` },
       pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
       authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required" },
       timeout: 60000,
@@ -2150,7 +2151,7 @@ function LockScreen({ onUnlock }) {
   return (
     <div style={{ position: "fixed", inset: 0, background: "var(--fondo)", zIndex: 2000, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 24 }}>
       <div style={{ fontSize: 40, marginBottom: 10 }}>🔒</div>
-      <div style={{ fontSize: "var(--fs-4)", fontWeight: 700, color: "var(--texto)", marginBottom: 4 }}>UroSearch bloqueada</div>
+      <div style={{ fontSize: "var(--fs-4)", fontWeight: 700, color: "var(--texto)", marginBottom: 4 }}>{MARCA.nombre} bloqueada</div>
       <div style={{ fontSize: "var(--fs-2)", color: "var(--texto-ter)", marginBottom: 18 }}>Ingresa tu clave para continuar</div>
       <input type="password" inputMode="numeric" autoFocus value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, "").slice(0, 8))} onKeyDown={e => { if (e.key === "Enter") intentarPin(); }} placeholder="••••" style={{ width: 180, textAlign: "center", letterSpacing: 6, fontSize: 20, padding: "10px 12px", border: "0.5px solid var(--borde)", borderRadius: 10, background: "var(--superficie)", color: "var(--texto)", marginBottom: 12 }} />
       {err && <div style={{ fontSize: "var(--fs-1)", color: "var(--peligro)", marginBottom: 10 }}>{err}</div>}
@@ -2741,7 +2742,7 @@ function ConfigModal({ onClose, currentUser }) {
         <div style={{ marginBottom: 16 }}>
           {!soportado ? (
             <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", padding: "10px 12px", background: "var(--superficie)", border: "0.5px solid var(--borde)", borderRadius: 10, lineHeight: 1.45 }}>
-              Este navegador no permite notificaciones. Prueba desde Chrome en Android, o instalando UroSearch en la pantalla de inicio del iPhone.
+              Este navegador no permite notificaciones. Prueba desde Chrome en Android, o instalando {MARCA.nombre} en la pantalla de inicio del iPhone.
             </div>
           ) : (
             <>
@@ -2758,7 +2759,7 @@ function ConfigModal({ onClose, currentUser }) {
               </div>
               {iosSinInstalar && (
                 <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)", marginTop: 6, lineHeight: 1.45, padding: "8px 10px", background: "var(--fondo-suave)", borderRadius: 8 }}>
-                  📱 En iPhone, primero agrega UroSearch a la pantalla de inicio (Compartir → Agregar a inicio) y ábrela desde ahí; Safari no permite notificaciones desde una pestaña.
+                  📱 En iPhone, primero agrega {MARCA.nombre} a la pantalla de inicio (Compartir → Agregar a inicio) y ábrela desde ahí; Safari no permite notificaciones desde una pestaña.
                 </div>
               )}
               {pushMsg && <div style={{ fontSize: "var(--fs-0)", marginTop: 6, lineHeight: 1.45, color: pushMsg.startsWith("✓") ? "var(--exito)" : pushMsg.startsWith("⚠️") ? "var(--peligro)" : "var(--texto-ter)" }}>{pushMsg}</div>}
@@ -2771,10 +2772,10 @@ function ConfigModal({ onClose, currentUser }) {
             contra la biblioteca—, no una preferencia de cada usuario. */}
         {esAdmin && (<>
         <div style={{ fontSize: "var(--fs-2)", fontWeight: 700, color: "var(--texto)", marginBottom: 2 }}>🤖 Fuente de respuestas del chat</div>
-        <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginBottom: 6, lineHeight: 1.45 }}>Solo administradores. Rige para todos los usuarios de UroSearch.</div>
+        <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginBottom: 6, lineHeight: 1.45 }}>Solo administradores. Rige para todos los usuarios de {MARCA.nombre}.</div>
         <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 16 }}>
-          {[["verificada", "📚 Solo base de datos verificada", "Uros responde únicamente con protocolos del servicio y documentos de la biblioteca. Si no encuentra nada, ofrece usar su conocimiento y el usuario decide caso a caso."],
-            ["general", "🧠 Base + conocimiento general de la IA", "Uros responde siempre como urólogo: cita protocolos y biblioteca cuando los tiene y marca la respuesta cuando se basa en su conocimiento propio. Recomendado."]].map(([id, label, desc]) => {
+          {[["verificada", "📚 Solo base de datos verificada", `${MARCA.asistente} responde únicamente con protocolos del servicio y documentos de la biblioteca. Si no encuentra nada, ofrece usar su conocimiento y el usuario decide caso a caso.`],
+            ["general", "🧠 Base + conocimiento general de la IA", `${MARCA.asistente} responde siempre ${MARCA.comoEspecialista}: cita protocolos y biblioteca cuando los tiene y marca la respuesta cuando se basa en su conocimiento propio. Recomendado.`]].map(([id, label, desc]) => {
             const on = modoGlobal === id;
             return (
               <div key={id} onClick={async () => {
@@ -2784,7 +2785,7 @@ function ConfigModal({ onClose, currentUser }) {
                 setGuardandoModo(false);
                 if (!r.ok) return uroToast("No se pudo guardar: " + r.error);
                 setModoGlobal(id);
-                uroToast(id === "general" ? "Uros podrá usar conocimiento general" : "Uros se limitará a la biblioteca");
+                uroToast(id === "general" ? `${MARCA.asistente} podrá usar conocimiento general` : `${MARCA.asistente} se limitará a la biblioteca`);
               }} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 12px", borderRadius: 10, cursor: guardandoModo ? "default" : "pointer", opacity: guardandoModo ? 0.6 : 1, background: on ? "var(--est-prog-bg)" : "var(--superficie)", border: on ? "1px solid var(--primario)" : "0.5px solid var(--borde)" }}>
                 <span style={{ width: 16, height: 16, borderRadius: "50%", flexShrink: 0, marginTop: 2, border: "2px solid " + (on ? "var(--primario)" : "var(--borde)"), background: on ? "var(--primario)" : "transparent", boxShadow: on ? "inset 0 0 0 3px var(--superficie)" : "none" }} />
                 <div>
@@ -2847,7 +2848,7 @@ function ConfigModal({ onClose, currentUser }) {
 // ─── Marca de agua: logo UroSearch como PNG (colores fijos, las var CSS no sirven en PDF) ───
 function logoWatermarkDataUrl() {
   return new Promise((resolve) => {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 50 50">
+    const svg = MARCA.logo === "camvebra" ? svgLogoCamvebra("#0F4F4B", "#2A9D8F", 'width="320" height="320"') : `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 50 50">
       <circle cx="25" cy="25" r="23.5" fill="#ffffff" stroke="#065A82" stroke-width="2"/>
       <path d="M 15 11 C 10 11, 8 14, 8 19 C 8 24, 10 27, 15 27 C 17.5 27, 19 26, 19.5 24 C 20 21, 20 16, 19.5 13.5 C 19 12, 17.5 11, 15 11 Z" fill="#065A82"/>
       <path d="M 17 27 C 19 30, 16 33, 18.5 36 C 21 39, 23 40, 25 42" stroke="#065A82" stroke-width="1.8" fill="none" stroke-linecap="round"/>
@@ -3364,7 +3365,7 @@ function PrescripcionesPanel({ currentUser }) {
         try { doc.addImage(logoPng, "PNG", logoX, logoY, logoSize, logoSize); } catch {}
       }
       doc.setFont("times", "bolditalic"); doc.setFontSize(8.5); doc.setTextColor(6, 90, 130);
-      doc.text("UroSearch", logoX + logoSize / 2, logoY + logoSize + 3.5, { align: "center" });
+      doc.text(`${MARCA.nombre}`, logoX + logoSize / 2, logoY + logoSize + 3.5, { align: "center" });
 
       const dx = logoX + logoSize + 6; // datos del médico a la derecha del logo, alineados a la izquierda
       let y = 13;
@@ -3480,7 +3481,7 @@ function PrescripcionesPanel({ currentUser }) {
       {msg && <div style={{ ...estiloMsg(msg.startsWith("✓")), marginBottom: 10 }}>{msg}</div>}
 
       <button onClick={generarPDF} disabled={generando} style={{ width: "100%", padding: "12px", fontSize: "var(--fs-2)", fontWeight: 600, background: "var(--primario)", color: "var(--texto-inv)", border: "none", borderRadius: 8, cursor: generando ? "default" : "pointer", opacity: generando ? 0.6 : 1 }}>{generando ? "Generando…" : "📄 Generar receta en PDF"}</button>
-      <div style={{ fontSize: "var(--fs-xs)", color: "var(--texto-ter)", textAlign: "center", marginTop: 8, lineHeight: 1.4 }}>Los datos del médico salen de tu perfil. La receta lleva la marca de agua de UroSearch.</div>
+      <div style={{ fontSize: "var(--fs-xs)", color: "var(--texto-ter)", textAlign: "center", marginTop: 8, lineHeight: 1.4 }}>Los datos del médico salen de tu perfil. La receta lleva la marca de agua de {MARCA.nombre}.</div>
       </>)}
     </div>
   );
@@ -4266,43 +4267,43 @@ function ScoreBriganti() {
 // Saludo inicial de Uros — 30 variantes que rotan al azar cada vez que se entra.
 // {n} se reemplaza por el primer nombre de la persona.
 const SALUDOS_UROS = [
-  "👋 Hola {n}. Soy Uros, tu asistente clínico. ¿En qué te puedo ayudar?",
-  "👋 ¡Qué bueno verte, {n}! Soy Uros. ¿Con qué partimos hoy?",
-  "🩺 Hola {n}. Uros a la orden. ¿Qué necesitas revisar?",
+  `👋 Hola {n}. Soy ${MARCA.asistente}, tu asistente clínico. ¿En qué te puedo ayudar?`,
+  `👋 ¡Qué bueno verte, {n}! Soy ${MARCA.asistente}. ¿Con qué partimos hoy?`,
+  `🩺 Hola {n}. ${MARCA.asistente} a la orden. ¿Qué necesitas revisar?`,
   "👋 ¡Hola, {n}! ¿En qué caso andas trabajando hoy?",
-  "😊 Buenas, {n}. Soy Uros. Pregúntame lo que necesites.",
+  `😊 Buenas, {n}. Soy ${MARCA.asistente}. Pregúntame lo que necesites.`,
   "👋 Hola {n}. ¿Vemos algún paciente o una duda clínica?",
-  "🔎 Hola {n}, soy Uros. ¿Qué buscamos hoy?",
+  `🔎 Hola {n}, soy ${MARCA.asistente}. ¿Qué buscamos hoy?`,
   "👋 ¡Listo para ayudarte, {n}! ¿Por dónde empezamos?",
   "🩺 Hola {n}. Cuéntame en qué te doy una mano.",
   "👋 ¡Hola de nuevo, {n}! ¿Qué tienes entre manos?",
-  "😊 Hola {n}, soy Uros. Aquí estoy para lo que necesites.",
+  `😊 Hola {n}, soy ${MARCA.asistente}. Aquí estoy para lo que necesites.`,
   "👋 Buenas, {n}. ¿Una consulta rápida o algo más largo?",
   "📋 Hola {n}. ¿Revisamos guías, pacientes o logbook?",
-  "👋 ¡Hey, {n}! Soy Uros. Dispara tu pregunta.",
+  `👋 ¡Hey, {n}! Soy ${MARCA.asistente}. Dispara tu pregunta.`,
   "🩺 Hola {n}, ¿en qué anda la urología hoy?",
   "👋 ¡Hola, {n}! ¿Te ayudo con una duda clínica?",
-  "😊 Qué tal, {n}. Soy Uros, tu copiloto clínico.",
+  `😊 Qué tal, {n}. Soy ${MARCA.asistente}, tu copiloto clínico.`,
   "👋 Hola {n}. Estoy listo cuando tú lo estés.",
   "🔬 Buenas, {n}. ¿Qué caso analizamos?",
   "👋 ¡Hola, {n}! Cuéntame qué necesitas resolver.",
-  "🩺 Hola {n}, soy Uros. ¿Partimos con una consulta?",
+  `🩺 Hola {n}, soy ${MARCA.asistente}. ¿Partimos con una consulta?`,
   "👋 ¡Bienvenido de vuelta, {n}! ¿En qué te apoyo?",
   "😊 Hola {n}. Pregunta con confianza, para eso estoy.",
   "👋 Buenas, {n}. ¿Vemos algo de litiasis, próstata, o…?",
-  "📖 Hola {n}, soy Uros. ¿Estudiamos o consultamos?",
+  `📖 Hola {n}, soy ${MARCA.asistente}. ¿Estudiamos o consultamos?`,
   "👋 ¡Hola, {n}! ¿Qué duda te trajo por aquí?",
   "🩺 Qué gusto, {n}. Dime en qué te ayudo.",
   "👋 Hola {n}. Tu asistente de urología, listo.",
   "😊 ¡Hola, {n}! ¿Revisamos algún caso?",
-  "👋 Buenas, {n}. Aquí Uros. ¿Qué necesitas hoy?",
+  `👋 Buenas, {n}. Aquí ${MARCA.asistente}. ¿Qué necesitas hoy?`,
   "🔬 Hola {n}. ¿Alguna duda de manejo o diagnóstico?",
   "👋 ¡Hola, {n}! ¿Te ayudo a preparar una cirugía?",
   "🩺 Qué tal, {n}. ¿Vemos una guía o un score?",
   "👋 Hola {n}. ¿Buscamos evidencia para un caso?",
   "😊 ¡Hola, {n}! ¿Repasamos algo de oncología uro?",
   "📋 Buenas, {n}. ¿Ordenamos tu logbook o vemos métricas?",
-  "👋 Hola {n}, soy Uros. ¿Consultamos algo puntual?",
+  `👋 Hola {n}, soy ${MARCA.asistente}. ¿Consultamos algo puntual?`,
   "🔎 ¡Hola, {n}! ¿Qué te gustaría profundizar hoy?",
   "🩺 Hola {n}. Tu apoyo en urología, cuando lo necesites.",
 ];
@@ -4526,7 +4527,7 @@ function usoIA() {
 function esErrorDeSaldo(msg) {
   return /credit balance|insufficient|billing|payment|quota|402|saldo/i.test(String(msg || ""));
 }
-const MSG_SIN_SALDO_IA = "⚠️ El servicio de IA no pudo responder porque el saldo de créditos del proveedor está agotado o hay un problema de facturación.\n\nAvísale al administrador de UroSearch para que recargue la cuenta. El resto de la app (pacientes, tabla quirúrgica, logbook, biblioteca) sigue funcionando normalmente.";
+const MSG_SIN_SALDO_IA = `⚠️ El servicio de IA no pudo responder porque el saldo de créditos del proveedor está agotado o hay un problema de facturación.\n\nAvísale al administrador de ${MARCA.nombre} para que recargue la cuenta. El resto de la app (pacientes, tabla quirúrgica, logbook, biblioteca) sigue funcionando normalmente.`;
 
 // ─── Diagnóstico visible en el dispositivo ────────────────────────
 // El bug del scroll de pacientes ocurre en el teléfono, donde no hay consola
@@ -4569,13 +4570,14 @@ function DiagnosticoPanel({ onClose }) {
     </div>
   );
 }
-const ESPECIALIDADES = ["Urología", "Medicina General", "Cirugía", "Nefrología", "Trasplantología", "Residente Urología", "Interno", "Otro"];
+// Opciones del registro: dependen del sitio (ver marca.js). En urosearch.com son las de siempre.
+const ESPECIALIDADES = MARCA.especialidades;
 
 // ─── Perfiles / roles y permisos ───────────────────────────────
 // admin: todo · urologo/residente: clínico completo · interno: estudio+chat, Hospital SOLO LECTURA
 // enfermeria: chat + Hospital (sin Biblioteca)
-const ROLES_ASIGNABLES = [["urologo","Urólogo/a"],["residente","Residente"],["interno","Interno/a"],["enfermeria","Enfermería"]];
-const ROL_LABEL = { admin:"Administrador", urologo:"Urólogo/a", residente:"Residente", interno:"Interno/a", enfermeria:"Enfermería" };
+const ROLES_ASIGNABLES = [["urologo",MARCA.etiquetaEspecialista],["residente","Residente"],["interno","Interno/a"],["enfermeria","Enfermería"]];
+const ROL_LABEL = { admin:"Administrador", urologo:MARCA.etiquetaEspecialista, residente:"Residente", interno:"Interno/a", enfermeria:"Enfermería" };
 // Un administrador puede además tener perfil clínico (perfiles.rol_clinico): ve
 // sus pestañas de siempre y, al final, Administración. El rol en la base sigue
 // siendo 'admin', que es lo que validan las políticas y funciones del servidor.
@@ -4763,6 +4765,15 @@ function IconoTab({ tipo, activo }) {
 }
 
 function LogoUroSearch({ size = 40 }) {
+  // En Camvebra: una "C" que envuelve una cruz clínica.
+  if (MARCA.logo === "camvebra") return (
+    <svg width={size} height={size} viewBox="0 0 50 50">
+      <circle cx="25" cy="25" r="23.5" fill="#fff" stroke="var(--primario-osc)" strokeWidth="2"/>
+      <path d="M 35 15.5 A 13.5 13.5 0 1 0 35 34.5" fill="none" stroke="var(--primario-osc)" strokeWidth="5" strokeLinecap="round"/>
+      <rect x="22.5" y="18" width="5" height="14" rx="1.2" fill="var(--primario-claro)"/>
+      <rect x="18" y="22.5" width="14" height="5" rx="1.2" fill="var(--primario-claro)"/>
+    </svg>
+  );
   return (
     <svg width={size} height={size} viewBox="0 0 50 50">
       <circle cx="25" cy="25" r="23.5" fill="#fff" stroke="var(--primario-osc)" strokeWidth="2"/>
@@ -4810,12 +4821,15 @@ function useIsMobile(breakpoint = 640) {
   return movil;
 }
 function Uros({ expresion = "hola", size = 96, alt = "", style = {} }) {
-  const [ok, setOk] = useState(true);
-  if (!ok) return null; // tolerante: si falta el asset, no rompe la UI
+  const [ok, setOk] = useState(MARCA.mascota);
+  // Sin mascota (Camvebra) se muestra el logo; con mascota, si falta el asset, nada.
+  if (!ok) return MARCA.mascota ? null : (
+    <div style={{ display: "flex", justifyContent: "center", ...style, width: "auto" }}><LogoUroSearch size={Math.min(96, Math.round(size * 0.6))} /></div>
+  );
   return (
     <img
       src={urosSrc(expresion)}
-      alt={alt || `Uros ${expresion}`}
+      alt={alt || `${MARCA.asistente} ${expresion}`}
       width={size}
       onError={() => setOk(false)}
       style={{ height: "auto", display: "block", userSelect: "none", pointerEvents: "none", ...style }}
@@ -4825,11 +4839,11 @@ function Uros({ expresion = "hola", size = 96, alt = "", style = {} }) {
 }
 // Avatar circular (cabeza) para el chat. Cae al logo SVG si falta el asset.
 function UrosAvatar({ size = 30 }) {
-  const [ok, setOk] = useState(true);
+  const [ok, setOk] = useState(MARCA.mascota);
   return (
     <div style={{ width: size, height: size, borderRadius: "50%", background: "var(--primario)", flexShrink: 0, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
       {ok
-        ? <img src={urosSrc("cabeza")} alt="Uros" width={size} height={size} onError={() => setOk(false)} style={{ width: size, height: size, objectFit: "cover" }} draggable={false} />
+        ? <img src={urosSrc("cabeza")} alt={`${MARCA.asistente}`} width={size} height={size} onError={() => setOk(false)} style={{ width: size, height: size, objectFit: "cover" }} draggable={false} />
         : <LogoUroSearch size={Math.round(size * 0.72)} />}
     </div>
   );
@@ -5041,7 +5055,7 @@ const TUTORIAL_VERSION = "2"; // súbelo si quieres re-mostrarlo a todos en una 
 // tab = pestaña que debe estar activa para que el elemento exista.
 function pasosTutorial(rol, movil = false) {
   const base = [
-    { uros: "hola", titulo: "¡Hola! Soy Uros 👋", texto: "Tu asistente clínico de urología. Te muestro lo esencial en un minuto; el resto lo vas descubriendo solo." },
+    { uros: "hola", titulo: `¡Hola! Soy ${MARCA.asistente} 👋`, texto: `Tu ${MARCA.asistenteDesc}. Te muestro lo esencial en un minuto; el resto lo vas descubriendo solo.` },
 
     // Descargo de responsabilidad: no se elimina ni se acorta.
     { uros: "pabellon_serio", titulo: "⚠️ Un recordatorio", texto: "Soy apoyo clínico, no reemplazo tu juicio médico ni la evaluación individual de cada paciente. Verifica siempre la información crítica." },
@@ -5062,7 +5076,7 @@ function pasosTutorial(rol, movil = false) {
 
     { target: "tab-logbook", tab: "logbook", uros: "camara", titulo: "📓 Logbook quirúrgico", texto: "Tu casuística personal, de pabellón y de box. Fotografías el protocolo y extraigo procedimiento, paciente, duración y hallazgos. Mantén presionado un registro para agregar la complicación (Clavien-Dindo) o completar la biopsia cuando llegue. El botón «Certificado» arma el PDF que antes hacías a mano." },
 
-    { uros: "hero", titulo: "¡Listo! 🎉", texto: "Los equipos y este mismo tutorial están en tu menú, arriba a la derecha, junto a los Términos y la Política de Privacidad. Ten presente que las imágenes clínicas se eliminan automáticamente a los 6 meses: lo que deba quedar permanente va a la ficha institucional. UroSearch™ es una herramienta de apoyo, no un dispositivo médico." },
+    { uros: "hero", titulo: "¡Listo! 🎉", texto: `Los equipos y este mismo tutorial están en tu menú, arriba a la derecha, junto a los Términos y la Política de Privacidad. Ten presente que las imágenes clínicas se eliminan automáticamente a los 6 meses: lo que deba quedar permanente va a la ficha institucional. ${MARCA.nombre}${MARCA.tm} es una herramienta de apoyo, no un dispositivo médico.` },
   ];
   // Enfermería no ve Biblioteca ni Logbook; internos sí. Filtramos pasos cuyo tab no aplica.
   const tabsFuera = rol === "enfermeria" ? ["conocimiento", "logbook"] : [];
@@ -5799,7 +5813,7 @@ const THEME_CSS = `
 if (typeof document !== "undefined" && !document.getElementById("uro-theme-css")) {
   const st = document.createElement("style");
   st.id = "uro-theme-css";
-  st.textContent = THEME_CSS;
+  st.textContent = THEME_CSS + MARCA.css;   // colores de la marca (vacío en UroSearch)
   document.head.appendChild(st);
   try { document.documentElement.setAttribute("data-theme", localStorage.getItem("uro_tema") || "light"); } catch {}
 }
@@ -5856,15 +5870,15 @@ function TerminosModal({ onClose }) {
         </div>
         <div style={{flex:1,overflowY:"auto",padding:"16px 18px",fontSize:"var(--fs-2)",lineHeight:1.7,color:"var(--texto)"}}>
           <p><strong>Última actualización:</strong> {ULTIMA_ACTUALIZACION}</p>
-          <p>UroSearch es una herramienta clínica de apoyo desarrollada por <strong>{RESPONSABLE}</strong>, diseñada para uso exclusivo por profesionales de la salud del equipo de urología autorizados.</p>
-          <p><strong>1. Naturaleza del servicio.</strong> UroSearch™ es un asistente clínico informático de apoyo a la organización asistencial, al registro personal de actividad quirúrgica y a la consulta de material bibliográfico. <strong>No constituye un dispositivo médico</strong>: no emite diagnósticos, no indica tratamientos, no procesa señales fisiológicas ni genera alertas clínicas automáticas. No reemplaza el juicio clínico profesional. Las sugerencias, datos extraídos y contenidos generados por inteligencia artificial son orientativos y deben ser verificados por el profesional tratante antes de cualquier decisión clínica.</p>
+          <p>{MARCA.nombre} es una herramienta clínica de apoyo desarrollada por <strong>{RESPONSABLE}</strong>, diseñada para uso exclusivo por profesionales de la salud {MARCA.equipoAutorizado}.</p>
+          <p><strong>1. Naturaleza del servicio.</strong> {MARCA.nombre}{MARCA.tm} es un asistente clínico informático de apoyo a la organización asistencial, al registro personal de actividad quirúrgica y a la consulta de material bibliográfico. <strong>No constituye un dispositivo médico</strong>: no emite diagnósticos, no indica tratamientos, no procesa señales fisiológicas ni genera alertas clínicas automáticas. No reemplaza el juicio clínico profesional. Las sugerencias, datos extraídos y contenidos generados por inteligencia artificial son orientativos y deben ser verificados por el profesional tratante antes de cualquier decisión clínica.</p>
           <p><strong>2. Acceso y cuentas.</strong> El acceso requiere una cuenta aprobada por el administrador. El usuario es responsable de la confidencialidad de sus credenciales y de toda actividad realizada con su cuenta. Está prohibido compartir credenciales o permitir el acceso a personas no autorizadas.</p>
-          <p><strong>3. Datos clínicos.</strong> Los datos de pacientes ingresados en UroSearch son responsabilidad del profesional que los registra. El usuario se compromete a ingresar datos conforme a la normativa vigente (Ley 20.584, Ley 19.628 y Ley 21.719) y a las políticas del establecimiento de salud.</p>
-          <p><strong>4. Uso de inteligencia artificial.</strong> UroSearch utiliza servicios de IA de terceros (Anthropic) para procesar imágenes de documentos clínicos (protocolos, ingresos, exámenes) y para el asistente de chat. Cuando se envían imágenes o texto al servicio de IA, los datos de los pacientes contenidos en ellos son transmitidos al proveedor bajo sus políticas de no retención. UroSearch anonimiza los datos identificables en la medida técnicamente posible antes de la transmisión. El proveedor no utiliza los datos enviados vía API para entrenar sus modelos.</p>
-          <p><strong>5. Disponibilidad.</strong> UroSearch se ofrece "tal cual", sin garantía de disponibilidad continua ni ininterrumpida. El servicio puede experimentar interrupciones por mantenimiento, actualizaciones o causas de fuerza mayor.</p>
-          <p><strong>6. Propiedad intelectual y marca.</strong> El software, su código fuente, diseño, interfaz, la mascota "Uros" y los contenidos propios de UroSearch™ son propiedad de {RESPONSABLE}, y se encuentran protegidos por la Ley 17.336 sobre Propiedad Intelectual, con inscripción en el Departamento de Derechos Intelectuales (DDI) de Chile. La denominación <strong>UroSearch</strong> y su logotipo (marca mixta: elemento denominativo y figurativo) se encuentran <strong>en trámite de registro ante el Instituto Nacional de Propiedad Industrial (INAPI) de Chile</strong>; mientras dure la tramitación se emplea el símbolo ™. Queda prohibida la reproducción, distribución, modificación, descompilación o uso comercial del software, así como el uso de la marca o del logotipo, sin autorización escrita del titular. Los contenidos clínicos subidos por los usuarios son propiedad de sus autores o del establecimiento según corresponda; el usuario declara contar con los derechos necesarios sobre el material bibliográfico que incorpore a la plataforma.</p>
+          <p><strong>3. Datos clínicos.</strong> Los datos de pacientes ingresados en {MARCA.nombre} son responsabilidad del profesional que los registra. El usuario se compromete a ingresar datos conforme a la normativa vigente (Ley 20.584, Ley 19.628 y Ley 21.719) y a las políticas del establecimiento de salud.</p>
+          <p><strong>4. Uso de inteligencia artificial.</strong> {MARCA.nombre} utiliza servicios de IA de terceros (Anthropic) para procesar imágenes de documentos clínicos (protocolos, ingresos, exámenes) y para el asistente de chat. Cuando se envían imágenes o texto al servicio de IA, los datos de los pacientes contenidos en ellos son transmitidos al proveedor bajo sus políticas de no retención. {MARCA.nombre} anonimiza los datos identificables en la medida técnicamente posible antes de la transmisión. El proveedor no utiliza los datos enviados vía API para entrenar sus modelos.</p>
+          <p><strong>5. Disponibilidad.</strong> {MARCA.nombre} se ofrece "tal cual", sin garantía de disponibilidad continua ni ininterrumpida. El servicio puede experimentar interrupciones por mantenimiento, actualizaciones o causas de fuerza mayor.</p>
+          <p><strong>6. Propiedad intelectual y marca.</strong> El software, su código fuente, diseño, interfaz, {MARCA.mascota ? <>la mascota "{MARCA.asistente}" y </> : null}los contenidos propios de {MARCA.nombre}{MARCA.tm} son propiedad de {RESPONSABLE}, y se encuentran protegidos por la Ley 17.336 sobre Propiedad Intelectual{MARCA.tm ? ", con inscripción en el Departamento de Derechos Intelectuales (DDI) de Chile" : ""}.{MARCA.tm ? <> La denominación <strong>{MARCA.nombre}</strong> y su logotipo (marca mixta: elemento denominativo y figurativo) se encuentran <strong>en trámite de registro ante el Instituto Nacional de Propiedad Industrial (INAPI) de Chile</strong>; mientras dure la tramitación se emplea el símbolo ™.</> : null} Queda prohibida la reproducción, distribución, modificación, descompilación o uso comercial del software, así como el uso de la marca o del logotipo, sin autorización escrita del titular. Los contenidos clínicos subidos por los usuarios son propiedad de sus autores o del establecimiento según corresponda; el usuario declara contar con los derechos necesarios sobre el material bibliográfico que incorpore a la plataforma.</p>
           <p><strong>7. Acceso de soporte técnico.</strong> Con el fin de brindar soporte, resolver incidencias y verificar la integridad de los datos, el administrador de la plataforma puede acceder en <strong>modalidad de solo lectura</strong> a la información de los equipos o centros usuarios. Todo acceso de esta naturaleza queda registrado automáticamente en una bitácora de auditoría (fecha, hora, administrador y equipo consultado), disponible para su revisión. Este acceso no permite modificar ni eliminar información clínica.</p>
-          <p><strong>8. Limitación de responsabilidad.</strong> {RESPONSABLE} no será responsable por decisiones clínicas basadas en la información proporcionada por UroSearch, por pérdida de datos derivada de fallas técnicas, ni por el uso inadecuado de la plataforma.</p>
+          <p><strong>8. Limitación de responsabilidad.</strong> {RESPONSABLE} no será responsable por decisiones clínicas basadas en la información proporcionada por {MARCA.nombre}, por pérdida de datos derivada de fallas técnicas, ni por el uso inadecuado de la plataforma.</p>
           <p><strong>9. Modificaciones.</strong> Estos términos pueden actualizarse. Los cambios serán comunicados a través de la plataforma y entrarán en vigor desde su publicación.</p>
           <p><strong>Contacto:</strong> {CONTACTO_DATOS}</p>
         </div>
@@ -5891,13 +5905,13 @@ function PrivacidadModal({ onClose }) {
           <p><strong>2. Finalidad del tratamiento.</strong> Los datos se utilizan exclusivamente para: (a) gestionar la atención de pacientes hospitalizados y su seguimiento; (b) registro quirúrgico personal (logbook); (c) estudio y autoevaluación clínica; (d) comunicación entre miembros del equipo autorizado.</p>
           <p><strong>3. Base legal.</strong> El tratamiento se fundamenta en: (a) el consentimiento del usuario al aceptar estos términos; (b) el cumplimiento de obligaciones legales en materia de salud (Ley 20.584); (c) el interés legítimo del responsable en la formación médica.</p>
           <p><strong>4. Compartición con terceros.</strong></p>
-          <p>• <em>Proveedor de inteligencia artificial (Anthropic, Inc.):</em> cuando el profesional utiliza funciones de extracción automática (lectura de protocolos, ingresos o exámenes desde foto) o el asistente de chat con contexto clínico, los datos contenidos en esas imágenes o textos son transmitidos al proveedor de IA para su procesamiento. UroSearch anonimiza los datos identificables (nombres, RUT, fichas) en la medida técnicamente posible antes de la transmisión. El proveedor no utiliza datos enviados vía API para entrenar sus modelos y opera bajo su propia política de privacidad. <strong>Importante:</strong> las imágenes de documentos clínicos contienen datos visualmente identificables que no pueden ser anonimizados previamente sin perder su utilidad.</p>
+          <p>• <em>Proveedor de inteligencia artificial (Anthropic, Inc.):</em> cuando el profesional utiliza funciones de extracción automática (lectura de protocolos, ingresos o exámenes desde foto) o el asistente de chat con contexto clínico, los datos contenidos en esas imágenes o textos son transmitidos al proveedor de IA para su procesamiento. {MARCA.nombre} anonimiza los datos identificables (nombres, RUT, fichas) en la medida técnicamente posible antes de la transmisión. El proveedor no utiliza datos enviados vía API para entrenar sus modelos y opera bajo su propia política de privacidad. <strong>Importante:</strong> las imágenes de documentos clínicos contienen datos visualmente identificables que no pueden ser anonimizados previamente sin perder su utilidad.</p>
           <p>• <em>Supabase (infraestructura):</em> los datos se almacenan en servidores de Supabase con cifrado en tránsito (TLS) y en reposo. Las políticas de acceso a nivel de fila (RLS) aseguran que cada usuario solo accede a sus propios datos o a los de su equipo autorizado.</p>
           <p>• <em>Acceso de soporte:</em> el administrador de la plataforma puede consultar, en modalidad de solo lectura y con fines de soporte técnico, la información de los equipos usuarios. Cada acceso queda registrado en una bitácora de auditoría consultable.</p>
           <p>• No se comparten datos con terceros adicionales, anunciantes ni se comercializan.</p>
           <p><strong>5. Conservación.</strong> Los datos se conservan mientras la cuenta del usuario esté activa. Al solicitar la eliminación de la cuenta, los datos personales y clínicos asociados se eliminan de la base de datos en un plazo razonable, salvo aquellos que deban conservarse por obligación legal.</p>
           <p><strong>6. Derechos del usuario.</strong> Conforme a la Ley 19.628 y la Ley 21.719, usted tiene derecho a acceder, rectificar, cancelar y oponerse al tratamiento de sus datos personales. Para ejercer estos derechos, contacte a {CONTACTO_DATOS}.</p>
-          <p><strong>7. Seguridad.</strong> UroSearch implementa: autenticación con contraseña cifrada, políticas de acceso a nivel de fila en la base de datos, bucket de almacenamiento privado con URLs firmadas temporales, cifrado en tránsito, y PIN de bloqueo opcional en la app.</p>
+          <p><strong>7. Seguridad.</strong> {MARCA.nombre} implementa: autenticación con contraseña cifrada, políticas de acceso a nivel de fila en la base de datos, bucket de almacenamiento privado con URLs firmadas temporales, cifrado en tránsito, y PIN de bloqueo opcional en la app.</p>
           <p><strong>8. Datos en el dispositivo.</strong> Algunos datos se almacenan localmente en el navegador (preferencias, borradores de evolución, historial de preguntas). En dispositivos compartidos, se recomienda activar el PIN de bloqueo de la app.</p>
           <p><strong>9. Modificaciones.</strong> Esta política puede actualizarse. Los cambios serán comunicados a través de la plataforma.</p>
           <p><strong>Contacto:</strong> {CONTACTO_DATOS}</p>
@@ -6001,7 +6015,7 @@ function InputPassword({ value, onChange, placeholder, onKeyDown, disabled, esti
 function AuthScreen({ onLogin, aviso, onCerrarAviso }) {
   const [view, setView] = useState("welcome");
   const [reenviarA, setReenviarA] = useState(""); // correo sin confirmar al que se puede reenviar el link
-  const [form, setForm] = useState({ nombre:"", correo:"", especialidad:"Urología", password:"", password2:"", documento:null, documentoNombre:"" });
+  const [form, setForm] = useState({ nombre:"", correo:"", especialidad:ESPECIALIDADES[0], password:"", password2:"", documento:null, documentoNombre:"" });
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [loading, setLoading] = useState(false);
@@ -6076,7 +6090,7 @@ function AuthScreen({ onLogin, aviso, onCerrarAviso }) {
     setInfo((result.requiereConfirmacion
       ? "Solicitud enviada. Te llegará un correo con un link para confirmar tu dirección (revisa también el spam). Si el link vence, no importa: tu correo se confirma solo cuando el administrador aprueba la cuenta. Una vez aprobada, entra con tu correo y contraseña."
       : "Solicitud enviada. Podrás entrar con tu correo y contraseña cuando el administrador apruebe tu cuenta.") + notaDoc);
-    setForm({ nombre:"", correo:"", especialidad:"Urología", password:"", password2:"", documento:null, documentoNombre:"" });
+    setForm({ nombre:"", correo:"", especialidad:ESPECIALIDADES[0], password:"", password2:"", documento:null, documentoNombre:"" });
   };
 
   const handleLogin = async () => {
@@ -6107,14 +6121,14 @@ function AuthScreen({ onLogin, aviso, onCerrarAviso }) {
     return (
       <div style={{padding:"40px 32px", textAlign:"center"}}>
         <div style={{display:"flex",justifyContent:"center",marginBottom:18}}><LogoUroSearch size={78}/></div>
-        <div style={{fontSize:32, fontWeight:600, fontStyle:"italic", fontFamily:"Georgia, 'Times New Roman', serif", color:"var(--texto)", letterSpacing:"-0.5px", marginBottom:8}}>UroSearch<sup style={{fontSize:13,fontStyle:"normal",fontWeight:500,verticalAlign:"super",marginLeft:2,opacity:0.7}}>™</sup></div>
-        <div style={{fontSize:"var(--fs-3)", color:"var(--texto-sec)", marginBottom:34, lineHeight:1.5}}>Asistente Clínico de Urología</div>
+        <div style={{fontSize:32, fontWeight:600, fontStyle:"italic", fontFamily:"Georgia, 'Times New Roman', serif", color:"var(--texto)", letterSpacing:"-0.5px", marginBottom:8}}>{MARCA.nombre}<sup style={{fontSize:13,fontStyle:"normal",fontWeight:500,verticalAlign:"super",marginLeft:2,opacity:0.7}}>{MARCA.tm}</sup></div>
+        <div style={{fontSize:"var(--fs-3)", color:"var(--texto-sec)", marginBottom:34, lineHeight:1.5}}>{MARCA.subtitulo}</div>
         <div style={{maxWidth:340, margin:"0 auto"}}>
           <AvisoCuenta aviso={aviso} onCerrar={onCerrarAviso}/>
           <button onClick={()=>{setView("login"); setError(""); setInfo("");}} style={{...btnPrimary, padding:"14px", fontSize:16}}>Iniciar sesión</button>
           <button onClick={()=>{setView("register"); setError(""); setInfo("");}} style={{...btnSecondary, padding:"14px", fontSize:16}}>Solicitar cuenta</button>
         </div>
-        <div style={{fontSize:"var(--fs-1)", color:"var(--texto-ter)", marginTop:36, padding:"0 20px", lineHeight:1.5}}>Acceso restringido a equipo clínico<br/>urológico autorizado</div>
+        <div style={{fontSize:"var(--fs-1)", color:"var(--texto-ter)", marginTop:36, padding:"0 20px", lineHeight:1.5}}>Acceso restringido a equipo clínico<br/>{MARCA.accesoRestringido}</div>
         <button onClick={()=>setTutorialOpen(true)} style={{marginTop:20,background:"transparent",border:"0.5px solid var(--borde)",borderRadius:9,padding:"10px 16px",fontSize:"var(--fs-2)",fontWeight:600,color:"var(--primario)",cursor:"pointer"}}>📲 Cómo instalar la app</button>
         {tutorialOpen && <TutorialInstalacion onClose={()=>setTutorialOpen(false)}/>}
         {terminosOpen && <TerminosModal onClose={()=>setTerminosOpen(false)}/>}
@@ -6139,7 +6153,7 @@ function AuthScreen({ onLogin, aviso, onCerrarAviso }) {
         </div>
         <AvisoCuenta aviso={aviso} onCerrar={onCerrarAviso}/>
         <label style={labelStyle}>Correo o RUT</label>
-        <input type="text" autoCapitalize="none" autoCorrect="off" value={form.correo} onChange={e=>setForm({...form,correo:e.target.value})} placeholder="tu.correo@hbv.cl  o  12.345.678-9" style={inputStyle} disabled={loading}/>
+        <input type="text" autoCapitalize="none" autoCorrect="off" value={form.correo} onChange={e=>setForm({...form,correo:e.target.value})} placeholder={`tu.correo@${MARCA.dominioCorreo}  o  12.345.678-9`} style={inputStyle} disabled={loading}/>
         <label style={labelStyle}>Contraseña</label>
         <InputPassword value={form.password} onChange={e=>setForm({...form,password:e.target.value})} onKeyDown={e=>{if(e.key==="Enter")handleLogin();}} placeholder="••••••••" disabled={loading}/>
         {error && <div style={{fontSize:"var(--fs-1)",color:"var(--peligro)",background:"var(--peligro-bg)",padding:"8px 10px",borderRadius:6,marginBottom:6}}>{error}</div>}
@@ -6162,7 +6176,7 @@ function AuthScreen({ onLogin, aviso, onCerrarAviso }) {
       setLoading(true);
       await enviarRecuperacionPassword(correo);
       setLoading(false);
-      setInfo("Si el correo está registrado en UroSearch, recibirás un link para restablecer tu contraseña en unos minutos. Revisa también el spam.");
+      setInfo(`Si el correo está registrado en ${MARCA.nombre}, recibirás un link para restablecer tu contraseña en unos minutos. Revisa también el spam.`);
     };
     return (
       <div style={{padding:"24px 24px 32px"}}>
@@ -6173,7 +6187,7 @@ function AuthScreen({ onLogin, aviso, onCerrarAviso }) {
         </div>
         <div style={{fontSize:"var(--fs-1)",color:"var(--texto-sec)",marginBottom:18,lineHeight:1.5}}>Te enviaremos un link a tu correo para definir una contraseña nueva.</div>
         <label style={labelStyle}>Correo electrónico</label>
-        <input type="email" autoCapitalize="none" autoCorrect="off" value={form.correo} onChange={e=>setForm({...form,correo:e.target.value})} onKeyDown={e=>{if(e.key==="Enter")handleReset();}} placeholder="tu.correo@hbv.cl" style={inputStyle} disabled={loading}/>
+        <input type="email" autoCapitalize="none" autoCorrect="off" value={form.correo} onChange={e=>setForm({...form,correo:e.target.value})} onKeyDown={e=>{if(e.key==="Enter")handleReset();}} placeholder={`tu.correo@${MARCA.dominioCorreo}`} style={inputStyle} disabled={loading}/>
         {error && <div style={{fontSize:"var(--fs-1)",color:"var(--peligro)",background:"var(--peligro-bg)",padding:"8px 10px",borderRadius:6,marginBottom:6}}>{error}</div>}
         {info && <div style={{fontSize:"var(--fs-1)",color:"var(--exito)",background:"var(--exito-bg)",padding:"10px 12px",borderRadius:6,marginBottom:6,lineHeight:1.5}}>✓ {info}</div>}
         <button onClick={handleReset} disabled={loading} style={{...btnPrimary, opacity: loading ? 0.6 : 1, cursor: loading ? "default" : "pointer"}}>
@@ -6194,7 +6208,7 @@ function AuthScreen({ onLogin, aviso, onCerrarAviso }) {
       <label style={labelStyle}>Nombre completo</label>
       <input value={form.nombre} onChange={e=>setForm({...form,nombre:e.target.value})} placeholder="Dr. Juan Pérez" style={inputStyle} disabled={loading}/>
       <label style={labelStyle}>Correo electrónico</label>
-      <input type="email" value={form.correo} onChange={e=>setForm({...form,correo:e.target.value})} placeholder="tu.correo@hbv.cl" style={inputStyle} disabled={loading}/>
+      <input type="email" value={form.correo} onChange={e=>setForm({...form,correo:e.target.value})} placeholder={`tu.correo@${MARCA.dominioCorreo}`} style={inputStyle} disabled={loading}/>
       <label style={labelStyle}>Especialidad / cargo</label>
       <select value={form.especialidad} onChange={e=>setForm({...form,especialidad:e.target.value})} style={inputStyle} disabled={loading}>
         {ESPECIALIDADES.map(e=><option key={e}>{e}</option>)}
@@ -6270,7 +6284,7 @@ function BoletinModal({ currentUser }) {
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
           <Uros expresion="sorprendido" size={54} alt="" />
           <div>
-            <div style={{ fontSize: "var(--fs-0)", fontWeight: 700, color: "var(--primario)", textTransform: "uppercase", letterSpacing: 0.5 }}>Novedades de UroSearch</div>
+            <div style={{ fontSize: "var(--fs-0)", fontWeight: 700, color: "var(--primario)", textTransform: "uppercase", letterSpacing: 0.5 }}>Novedades de {MARCA.nombre}</div>
             <div style={{ fontSize: 17, fontWeight: 700, color: "var(--texto)", lineHeight: 1.3 }}>{boletin.titulo}</div>
           </div>
         </div>
@@ -6468,7 +6482,7 @@ function FeedbackModal({ currentUser, tabActual, onClose }) {
         contexto: `${tabActual || "-"} · ${VERSION}`,
       });
       if (error) throw new Error(error.message);
-      uroToast("✓ ¡Gracias! Tu mensaje llegó al equipo de UroSearch.");
+      uroToast(`✓ ¡Gracias! Tu mensaje llegó al equipo de ${MARCA.nombre}.`);
       onClose();
     } catch (e) {
       setMsg("⚠️ No se pudo enviar: " + (e.message || String(e)));
@@ -6566,7 +6580,7 @@ function FeedbackAdmin() {
         body: JSON.stringify({
           model: "claude-sonnet-5",
           max_tokens: 500,
-          system: "Eres el desarrollador de UroSearch (app clínica de urología) respondiendo el buzón de sugerencias. Redacta una respuesta breve (3 a 6 frases), cordial y concreta en español, en primera persona. Agradece el mensaje, responde al punto y, si es un problema, indica que se revisará. No inventes plazos, versiones ni funciones que no se mencionen. Responde SOLO con el texto de la respuesta, sin saludos de correo ni firmas.",
+          system: `Eres el desarrollador de ${MARCA.nombre} (${MARCA.descripcion}) respondiendo el buzón de sugerencias. Redacta una respuesta breve (3 a 6 frases), cordial y concreta en español, en primera persona. Agradece el mensaje, responde al punto y, si es un problema, indica que se revisará. No inventes plazos, versiones ni funciones que no se mencionen. Responde SOLO con el texto de la respuesta, sin saludos de correo ni firmas.`,
           messages: [{ role: "user", content: `Tipo: ${f.tipo}\nSección desde la que escribió: ${f.contexto || "no indicada"}\nMensaje del usuario:\n${f.mensaje}` }],
         }),
       });
@@ -6733,7 +6747,7 @@ function FeedbackAdmin() {
 // ════════════════════════════════════════════════════════════════
 const ETIQUETAS_EVENTO = {
   sesion_abierta: ["🔓", "Abrió la app"],
-  chat_consulta: ["💬", "Consulta a Uros"],
+  chat_consulta: ["💬", `Consulta a ${MARCA.asistente}`],
   evolucion_guardada: ["📝", "Guardó una evolución"],
   examen_creado: ["🧪", "Registró un examen"],
   examen_editado: ["✏️", "Editó un examen"],
@@ -7263,7 +7277,7 @@ function AdminPanel({ currentUser, setCurrentUser }) {
   const [cambiandoAdmin, setCambiandoAdmin] = useState(null);
   const definirAdmin = async (u, hacerAdmin) => {
     const texto = hacerAdmin
-      ? `¿Nombrar administrador a ${u.nombre}?\n\nVerá la pestaña Admin completa: aprobar, suspender y eliminar cuentas, cambiar perfiles, nombrar a otros administradores, ver la actividad de los usuarios y los pacientes de todos los centros, boletines, sugerencias y la configuración de Uros.\n\nConserva sus pestañas de siempre.`
+      ? `¿Nombrar administrador a ${u.nombre}?\n\nVerá la pestaña Admin completa: aprobar, suspender y eliminar cuentas, cambiar perfiles, nombrar a otros administradores, ver la actividad de los usuarios y los pacientes de todos los centros, boletines, sugerencias y la configuración de ${MARCA.asistente}.\n\nConserva sus pestañas de siempre.`
       : `¿Quitar a ${u.nombre} como administrador?\n\nVuelve a su perfil de ${ROL_LABEL[u.rol_clinico] || "usuario sin asignar"}.`;
     if (!(await uroConfirm(texto))) return;
     setCambiandoAdmin(u.id);
@@ -7274,8 +7288,8 @@ function AdminPanel({ currentUser, setCurrentUser }) {
     setPerfiles(prev => prev.map(x => x.id === u.id ? { ...x, rol: fila?.rol ?? x.rol, rol_clinico: fila?.rol_clinico ?? null, admin_titular: !!fila?.admin_titular } : x));
     registrarEvento(hacerAdmin ? "admin_nombrado" : "admin_quitado", { cuenta: u.id });
     crearNotificacion(u.id, hacerAdmin
-      ? "Ahora eres administrador de UroSearch. Cierra la app y vuelve a abrirla para ver la pestaña Admin."
-      : "Ya no eres administrador de UroSearch. Tu perfil y tus datos siguen igual.", "general", hacerAdmin ? { tab: "admin" } : null);
+      ? `Ahora eres administrador de ${MARCA.nombre}. Cierra la app y vuelve a abrirla para ver la pestaña Admin.`
+      : `Ya no eres administrador de ${MARCA.nombre}. Tu perfil y tus datos siguen igual.`, "general", hacerAdmin ? { tab: "admin" } : null);
     uroToast(hacerAdmin ? `✓ ${u.nombre} es administrador. Verá la pestaña al volver a abrir la app.` : `✓ ${u.nombre} ya no es administrador.`);
   };
   const cambiarRolClinico = async (u, rol) => {
@@ -7286,7 +7300,7 @@ function AdminPanel({ currentUser, setCurrentUser }) {
   };
 
   const eliminar = async (userId) => {
-    if (!(await uroConfirm("¿Eliminar definitivamente esta cuenta?\n\nNota: el usuario seguirá registrado en el sistema de autenticación pero no podrá acceder a UroSearch hasta que un admin lo vuelva a aprobar."))) return;
+    if (!(await uroConfirm(`¿Eliminar definitivamente esta cuenta?\n\nNota: el usuario seguirá registrado en el sistema de autenticación pero no podrá acceder a ${MARCA.nombre} hasta que un admin lo vuelva a aprobar.`))) return;
     const result = await eliminarUsuario(userId);
     if (!result.ok) {
       uroToast("Error al eliminar: " + result.error);
@@ -8377,7 +8391,7 @@ function ConocimientoPanel({ conocimiento, setConocimiento, isAdmin }) {
       <div style={{padding:"16px",flex:1,overflowY:"auto"}}>
         <button onClick={()=>{setVista("lista");setErrorForm("");}} style={{background:"none",border:"none",color:"var(--texto-sec)",fontSize:"var(--fs-2)",cursor:"pointer",marginBottom:12,padding:0}}>← Volver</button>
         <div style={{fontSize:"var(--fs-3)",fontWeight:600,color:"var(--texto)",marginBottom:14}}>Agregar a base de conocimiento</div>
-        <div style={{background:"var(--exito-bg)",border:"0.5px solid var(--exito-borde)",borderRadius:8,padding:"10px 12px",marginBottom:14,fontSize:"var(--fs-0)",color:"var(--exito)",lineHeight:1.5}}>📚 Lo que subas será la fuente prioritaria que UroSearch use para responder.</div>
+        <div style={{background:"var(--exito-bg)",border:"0.5px solid var(--exito-borde)",borderRadius:8,padding:"10px 12px",marginBottom:14,fontSize:"var(--fs-0)",color:"var(--exito)",lineHeight:1.5}}>📚 Lo que subas será la fuente prioritaria que {MARCA.nombre} use para responder.</div>
         <label style={labelStyle}>Título del documento</label>
         <input value={nuevoForm.titulo} onChange={e=>setNuevoForm({...nuevoForm,titulo:e.target.value})} placeholder="Ej: Guía EAU 2024 - Litiasis ureteral" style={inputStyle}/>
         <label style={labelStyle}>Categoría</label>
@@ -9335,7 +9349,7 @@ function ImagenesChatPanel({ imagenesChat, setImagenesChat, currentUser }) {
       setFigurasPendientes((prev) => prev.filter((f) => f.id !== figuraObjetivo.id));
       setFiguraObjetivo(null);
     }
-    setMsg("✓ Imagen agregada al catálogo. Uros ya puede usarla.");
+    setMsg(`✓ Imagen agregada al catálogo. ${MARCA.asistente} ya puede usarla.`);
   };
 
   const descartarFigura = async (f) => {
@@ -9366,7 +9380,7 @@ function ImagenesChatPanel({ imagenesChat, setImagenesChat, currentUser }) {
       <div style={{ maxWidth: 680, margin: "0 auto" }}>
         <div style={{ fontSize: "var(--fs-3)", fontWeight: 700, color: "var(--texto)", marginBottom: 4 }}>🖼 Imágenes del chat</div>
         <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-sec)", lineHeight: 1.6, marginBottom: 14 }}>
-          Láminas que Uros puede mostrar en sus respuestas cuando son atingentes: clasificaciones (Bosniak, PI-RADS), algoritmos de guías, anatomía, escalas. Uros ve el título y el "cuándo usarla" para decidir; usa solo imágenes de este catálogo y nunca inventa. Sube únicamente material propio o con licencia para compartir.
+          Láminas que {MARCA.asistente} puede mostrar en sus respuestas cuando son atingentes: clasificaciones (Bosniak, PI-RADS), algoritmos de guías, anatomía, escalas. {MARCA.asistente} ve el título y el "cuándo usarla" para decidir; usa solo imágenes de este catálogo y nunca inventa. Sube únicamente material propio o con licencia para compartir.
         </div>
 
         <div style={{ background: "var(--superficie)", border: "0.5px solid var(--borde)", borderRadius: 12, padding: 14, marginBottom: 16 }}>
@@ -9588,7 +9602,7 @@ function EquiposPanel({ equipos, setEquipos, invitacionesPendientes, setInvitaci
     }
     if (userResult.usuario.estado !== "aprobado") {
       setLoading(false);
-      return setError("Ese usuario aún no está aprobado en UroSearch");
+      return setError(`Ese usuario aún no está aprobado en ${MARCA.nombre}`);
     }
     if (miembros.some(m => m.user_id === userResult.usuario.id)) {
       setLoading(false);
@@ -9707,7 +9721,7 @@ function EquiposPanel({ equipos, setEquipos, invitacionesPendientes, setInvitaci
         {esDueño && (
           <div style={{background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"14px",marginBottom:14}}>
             <div style={{fontSize:"var(--fs-2)",fontWeight:600,color:"var(--texto)",marginBottom:10}}>+ Invitar miembro</div>
-            <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",marginBottom:6}}>Solo puedes invitar usuarios ya aprobados en UroSearch</div>
+            <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",marginBottom:6}}>Solo puedes invitar usuarios ya aprobados en {MARCA.nombre}</div>
             <div style={{display:"flex",gap:6}}>
               <input value={invitarCorreo} onChange={e=>setInvitarCorreo(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")invitar();}} placeholder="correo del usuario" style={{flex:1,padding:"9px 12px",fontSize:"var(--fs-2)",borderRadius:8,border:"0.5px solid var(--borde)",outline:"none"}} disabled={loading}/>
               <button onClick={invitar} disabled={!invitarCorreo.trim() || loading} style={{padding:"9px 14px",fontSize:"var(--fs-2)",fontWeight:500,background:invitarCorreo.trim() && !loading ?"var(--primario)":"var(--borde)",color:"var(--texto-inv)",border:"none",borderRadius:8,cursor:"pointer"}}>{loading ? "..." : "Invitar"}</button>
@@ -10320,7 +10334,7 @@ function ConfiguracionServiciosModal({ onConfigurar, currentUser }) {
         <strong>{seleccionados.length}</strong> servicio{seleccionados.length === 1 ? "" : "s"} seleccionado{seleccionados.length === 1 ? "" : "s"}{seleccionados.length > 0 ? `: ${seleccionados.join(", ")}` : ""}
       </div>
 
-      <button onClick={guardar} disabled={seleccionados.length === 0} style={{...btnPrimary, marginTop:0, opacity: seleccionados.length === 0 ? 0.5 : 1}}>Empezar a usar UroSearch</button>
+      <button onClick={guardar} disabled={seleccionados.length === 0} style={{...btnPrimary, marginTop:0, opacity: seleccionados.length === 0 ? 0.5 : 1}}>Empezar a usar {MARCA.nombre}</button>
     </div>
   );
 }
@@ -12668,7 +12682,7 @@ function ComiteVista({ comite, onEditar, onClose }) {
 
           <div style={{ marginTop: 26, paddingTop: 10, borderTop: "0.5px solid #bbb", fontSize: "var(--fs-0)", color: "#555", lineHeight: 1.6 }}>
             {d.redactor ? <div>Resumen redactado por: <b style={{ color: "#111" }}>{d.redactor}</b></div> : null}
-            <div style={{ marginTop: 4 }}>Documento generado con UroSearch™ · herramienta de apoyo clínico, no reemplaza el registro oficial de la ficha.</div>
+            <div style={{ marginTop: 4 }}>Documento generado con {MARCA.nombre}{MARCA.tm} · herramienta de apoyo clínico, no reemplaza el registro oficial de la ficha.</div>
           </div>
         </div>
       </div>
@@ -17947,7 +17961,7 @@ const [loadingPacientes, setLoadingPacientes] = useState(false);
     try { nuevo ? localStorage.setItem("uro_equipo_preferido", nuevo) : localStorage.removeItem("uro_equipo_preferido"); } catch {}
     if (currentUser?.id) marcarFlagVisto(currentUser.id, "equipo_preferido", nuevo);
     const nom = id === "personal" ? "Mis pacientes" : (equipos.find((e) => e.id === id)?.nombre || "ese equipo");
-    uroToast(nuevo ? `★ UroSearch se abrirá en ${nom}` : "Sin equipo preferido: se abrirá en el último que usaste");
+    uroToast(nuevo ? `★ ${MARCA.nombre} se abrirá en ${nom}` : "Sin equipo preferido: se abrirá en el último que usaste");
   };
   const [submenuOpen, setSubmenuOpen] = useState(false); // desplegable bajo la pestaña activa
   const tabBarRef = useRef(null);
@@ -19295,7 +19309,7 @@ if (loadingSession) {
     <div style={{fontFamily:"var(--font-sans)",minHeight:"100vh",background:"var(--fondo)",borderRadius:"var(--border-radius-lg)",display:"flex",alignItems:"center",justifyContent:"center"}}>
       <div style={{textAlign:"center",color:"var(--texto-sec)",fontSize:"var(--fs-2)"}}>
         <LogoUroSearch size={60}/>
-        <div style={{marginTop:16}}>Cargando UroSearch...</div>
+        <div style={{marginTop:16}}>Cargando {MARCA.nombre}...</div>
       </div>
     </div>
   );
@@ -19476,7 +19490,7 @@ if (!currentUser) {
             {/* La versión del documento NO se muestra: "Versión 1.0" se leía
                 como si fuera la versión de la app. Queda solo en el registro
                 de aceptaciones, que es donde cumple su función. */}
-            <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginTop: 2 }}>Debes aceptarlo para continuar usando UroSearch {VERSION}</div>
+            <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginTop: 2 }}>Debes aceptarlo para continuar usando {MARCA.nombre} {VERSION}</div>
           </div>
           <div style={{ flex: 1, overflowY: "auto", padding: "14px 18px", fontSize: "var(--fs-1)", color: "var(--texto)", lineHeight: 1.65, whiteSpace: "pre-wrap", WebkitOverflowScrolling: "touch" }}>
             {docLegalPendiente.cuerpo}
@@ -19490,7 +19504,7 @@ if (!currentUser) {
       {diagOpen && <DiagnosticoPanel onClose={() => setDiagOpen(false)} />}
       {!bloqueado && versionNueva && (
         <div style={{ position: "fixed", left: 12, right: 12, bottom: "calc(76px + env(safe-area-inset-bottom, 0px))", zIndex: 950, maxWidth: 420, margin: "0 auto", display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", background: "var(--primario)", color: "var(--texto-inv)", borderRadius: 12, boxShadow: "0 6px 20px rgba(0,0,0,0.28)" }}>
-          <span style={{ flex: 1, fontSize: "var(--fs-1)", fontWeight: 600, lineHeight: 1.35 }}>Hay una versión nueva de UroSearch.</span>
+          <span style={{ flex: 1, fontSize: "var(--fs-1)", fontWeight: 600, lineHeight: 1.35 }}>Hay una versión nueva de {MARCA.nombre}.</span>
           <button onClick={() => { try { window.location.reload(true); } catch { window.location.reload(); } }} style={{ flexShrink: 0, padding: "7px 14px", fontSize: "var(--fs-1)", fontWeight: 700, borderRadius: 8, border: "none", background: "var(--superficie)", color: "var(--primario)", cursor: "pointer" }}>Actualizar</button>
           <button onClick={() => setVersionNueva(false)} aria-label="Ahora no" style={{ flexShrink: 0, background: "none", border: "none", color: "var(--texto-inv)", fontSize: 18, cursor: "pointer", lineHeight: 1, opacity: 0.8 }}>✕</button>
         </div>
@@ -19528,18 +19542,18 @@ if (!currentUser) {
               // En celular: título y subtítulo apilados, cada uno en una línea, compactos
               <div style={{minWidth:0}}>
                 <div style={{display:"flex",alignItems:"center",gap:6}}>
-                  <span style={{fontWeight:600,fontStyle:"italic",fontFamily:"Georgia, 'Times New Roman', serif",fontSize:18,color:"var(--texto)",letterSpacing:"-0.3px"}}>UroSearch<sup style={{fontSize:9,fontStyle:"normal",fontWeight:500,verticalAlign:"super",marginLeft:1,opacity:0.75}}>™</sup></span>
+                  <span style={{fontWeight:600,fontStyle:"italic",fontFamily:"Georgia, 'Times New Roman', serif",fontSize:18,color:"var(--texto)",letterSpacing:"-0.3px"}}>{MARCA.nombre}<sup style={{fontSize:9,fontStyle:"normal",fontWeight:500,verticalAlign:"super",marginLeft:1,opacity:0.75}}>{MARCA.tm}</sup></span>
                   {isAdmin && <span style={{fontSize:9,fontWeight:600,padding:"1px 5px",background:"var(--primario)",color:"var(--texto-inv)",borderRadius:4,flexShrink:0}}>ADMIN</span>}
                 </div>
-                <div style={{fontSize:"var(--fs-0)",color:"var(--texto-sec)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",marginTop:1}}>Asistente Clínico de Urología</div>
+                <div style={{fontSize:"var(--fs-0)",color:"var(--texto-sec)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",marginTop:1}}>{MARCA.subtitulo}</div>
               </div>
             ) : (
               <div>
                 <div style={{display:"flex",alignItems:"center",gap:8}}>
-                  <div style={{fontWeight:600,fontStyle:"italic",fontFamily:"Georgia, 'Times New Roman', serif",fontSize:21,color:"var(--texto)",letterSpacing:"-0.3px"}}>UroSearch<sup style={{fontSize:10,fontStyle:"normal",fontWeight:500,verticalAlign:"super",marginLeft:1,opacity:0.75}}>™</sup></div>
+                  <div style={{fontWeight:600,fontStyle:"italic",fontFamily:"Georgia, 'Times New Roman', serif",fontSize:21,color:"var(--texto)",letterSpacing:"-0.3px"}}>{MARCA.nombre}<sup style={{fontSize:10,fontStyle:"normal",fontWeight:500,verticalAlign:"super",marginLeft:1,opacity:0.75}}>{MARCA.tm}</sup></div>
                   {isAdmin && <span style={{fontSize:"var(--fs-xs)",fontWeight:600,padding:"2px 6px",background:"var(--primario)",color:"var(--texto-inv)",borderRadius:4}}>ADMIN</span>}
                 </div>
-                <div style={{fontSize:"var(--fs-2)",color:"var(--texto-sec)"}}>Asistente Clínico de Urología</div>
+                <div style={{fontSize:"var(--fs-2)",color:"var(--texto-sec)"}}>{MARCA.subtitulo}</div>
               </div>
             )}
           </div>
@@ -19765,7 +19779,7 @@ if (!currentUser) {
       {conFeedback && (
         <div style={{display:"flex",gap:4,margin:"-4px 0 8px 40px",alignItems:"center"}}>
           {feedbackDado[i] ? (
-            <span style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)"}}>{feedbackDado[i]==="up" ? "✓ Gracias por tu evaluación" : "✓ Anotado, esto ayuda a mejorar a Uros"}</span>
+            <span style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)"}}>{feedbackDado[i]==="up" ? "✓ Gracias por tu evaluación" : `✓ Anotado, esto ayuda a mejorar a ${MARCA.asistente}`}</span>
           ) : (
             <>
               <button onClick={()=>enviarFeedback(i,"up")} title="Respuesta útil" aria-label="Respuesta útil" style={{background:"none",border:"none",cursor:"pointer",fontSize:14,padding:"2px 6px",opacity:0.55}}>👍</button>
@@ -19887,7 +19901,7 @@ class ErrorBoundary extends Component {
   };
 
   copiarDetalle = async () => {
-    const txt = `UroSearch ${VERSION}\n${new Date().toISOString()}\n${String(this.state.error?.message || this.state.error)}\n${String(this.state.info?.componentStack || "").slice(0, 1500)}`;
+    const txt = `${MARCA.nombre} ${VERSION}\n${new Date().toISOString()}\n${String(this.state.error?.message || this.state.error)}\n${String(this.state.info?.componentStack || "").slice(0, 1500)}`;
     try { await navigator.clipboard.writeText(txt); uroToast("✓ Detalle copiado"); }
     catch { uroToast("No se pudo copiar el detalle"); }
   };
