@@ -4360,6 +4360,9 @@ const PRESET_MAPS = {
 };
 
 const VERSION = "v3.13.0";
+// Versión que ve el usuario: Camvebra lleva la suya (marca.js). El chat, el
+// diagnóstico y los registros siguen usando VERSION, la versión real del código.
+const VERSION_VISIBLE = MARCA.version || VERSION;
 
 // ─── Registro de uso ──────────────────────────────────────────────
 // Mide qué funciones se usan de verdad. Antes la actividad se infería de las
@@ -6166,7 +6169,7 @@ function AuthScreen({ onLogin, aviso, onCerrarAviso }) {
           <span onClick={()=>setTerminosOpen(true)} style={{color:"var(--primario)",cursor:"pointer",textDecoration:"underline"}}>Términos y Condiciones</span>
           <span onClick={()=>setPrivacidadOpen(true)} style={{color:"var(--primario)",cursor:"pointer",textDecoration:"underline"}}>Política de Privacidad</span>
         </div>
-        <div style={{fontSize:9, fontFamily:"monospace", color:"var(--texto-ter)", marginTop:4, letterSpacing:"0.3px"}}>{VERSION}</div>
+        <div style={{fontSize:9, fontFamily:"monospace", color:"var(--texto-ter)", marginTop:4, letterSpacing:"0.3px"}}>{VERSION_VISIBLE}</div>
       </div>
     );
   }
@@ -6278,6 +6281,16 @@ function BoletinModal({ currentUser }) {
     let vivo = true;
     (async () => {
       try {
+        // Camvebra muestra su propio anuncio (marca.js): los boletines de la
+        // base son de urosearch.com. Se recuerda por persona, en otra clave.
+        if (MARCA.anuncio) {
+          const vistos = await leerFlagsVistos(currentUser.id);
+          if (vivo && vistos.anuncio_marca !== MARCA.anuncio.id) {
+            setBoletin(MARCA.anuncio);
+            marcarFlagVisto(currentUser.id, "anuncio_marca", MARCA.anuncio.id);
+          }
+          return;
+        }
         const { data, error } = await supabase.from("boletines")
           .select("id, titulo, contenido, fecha_creacion")
           .eq("publicado", true)
@@ -6302,6 +6315,7 @@ function BoletinModal({ currentUser }) {
   }, [currentUser?.id]);
   if (!boletin) return null;
   const cerrar = () => {
+    if (MARCA.anuncio) return setBoletin(null);   // ya quedó marcado al mostrarse
     try { localStorage.setItem("uro_boletin_visto", String(boletin.id)); } catch {}
     if (currentUser?.id) marcarFlagVisto(currentUser.id, "boletin", String(boletin.id));
     setBoletin(null);
@@ -7375,7 +7389,7 @@ function AdminPanel({ currentUser, setCurrentUser }) {
 
       {/* Secciones desplegables: solo una abierta a la vez */}
       <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:16}}>
-        {[["cuentas","👥 Panel de administración","Cuentas del equipo clínico" + (counts.pendiente>0?` · ${counts.pendiente} pendiente${counts.pendiente===1?"":"s"}`:"")],["actividad","📊 Actividad de usuarios","Quién está en línea, qué hacen y estadísticas de uso"],["centros","🏥 Centros","Equipos y acceso de soporte"],["boletines","📢 Boletines","Comunicados a los usuarios"],["sugerencias","📬 Buzón de sugerencias","Feedback y evaluaciones del chat"]].map(([id,label,desc]) => (
+        {[["cuentas","👥 Panel de administración","Cuentas del equipo clínico" + (counts.pendiente>0?` · ${counts.pendiente} pendiente${counts.pendiente===1?"":"s"}`:"")],["actividad","📊 Actividad de usuarios","Quién está en línea, qué hacen y estadísticas de uso"],["centros","🏥 Centros","Equipos y acceso de soporte"],["boletines","📢 Boletines","Comunicados a los usuarios"],["sugerencias","📬 Buzón de sugerencias","Feedback y evaluaciones del chat"]].filter(([id]) => id !== "boletines" || !MARCA.anuncio).map(([id,label,desc]) => (
           <button key={id} onClick={()=>setSeccionAdmin(prev => prev===id ? null : id)} style={{display:"flex",alignItems:"center",gap:10,width:"100%",textAlign:"left",padding:"12px 14px",background:seccionAdmin===id?"var(--fondo-suave)":"var(--superficie)",border:"0.5px solid "+(seccionAdmin===id?"var(--primario)":"var(--borde)"),borderRadius:10,cursor:"pointer"}}>
             <span style={{flex:1,minWidth:0}}>
               <span style={{display:"block",fontSize:"var(--fs-2)",fontWeight:700,color:seccionAdmin===id?"var(--primario)":"var(--texto)"}}>{label}</span>
@@ -19547,7 +19561,7 @@ if (!currentUser) {
             {/* La versión del documento NO se muestra: "Versión 1.0" se leía
                 como si fuera la versión de la app. Queda solo en el registro
                 de aceptaciones, que es donde cumple su función. */}
-            <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginTop: 2 }}>Debes aceptarlo para continuar usando {MARCA.nombre} {VERSION}</div>
+            <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginTop: 2 }}>Debes aceptarlo para continuar usando {MARCA.nombre} {VERSION_VISIBLE}</div>
           </div>
           <div style={{ flex: 1, overflowY: "auto", padding: "14px 18px", fontSize: "var(--fs-1)", color: "var(--texto)", lineHeight: 1.65, whiteSpace: "pre-wrap", WebkitOverflowScrolling: "touch" }}>
             {docLegalPendiente.cuerpo}

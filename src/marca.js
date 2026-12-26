@@ -9,6 +9,9 @@
 //   colorPdf:        color del certificado del logbook [r, g, b]
 //   pack / packFijo: pack por defecto / pack obligatorio para todos
 //   especialidades:  opciones del registro ("Especialidad / cargo")
+//   version:         versión visible de la marca (sin ella, la VERSION de App.jsx)
+//   anuncio:         novedades propias, en vez de los boletines de la base (que es
+//                    compartida con urosearch.com). Para otro anuncio, cambia el id.
 //   css:             colores que reemplazan los de UroSearch (vacío = los de siempre)
 // SurgicSearch se agrega aquí cuando su proyecto pase a este repo.
 // ============================================================
@@ -71,6 +74,17 @@ const MARCAS = {
     push: { iconos: ["/icon-192.png"], badges: ["/push/badge-96.png"] },
     // Al iniciar sesión toma el nombre, el ícono y los colores de la especialidad (identidades.js).
     identidades: true,
+    version: "v1.0.0",
+    anuncio: {
+      id: "camvebra-1.0",
+      titulo: "Bienvenido a Camvebra 1.0",
+      fecha_creacion: "2026-12-26T12:00:00",
+      contenido: [
+        "• Una app para 22 especialidades: al iniciar sesión verás el nombre, el ícono y los colores de la tuya.",
+        "• Si tu especialidad no está bien, pídele a un administrador que la cambie.",
+        "• Estamos en etapa inicial: el contenido de cada especialidad se irá sumando por etapas.",
+      ].join("\n"),
+    },
     especialidades: [
       "Anestesiología", "Cardiología", "Cirugía General", "Cirugía Plástica y Reconstructiva",
       "Dermatología", "Endocrinología", "Enfermedades Infecciosas", "Gastroenterología",
