@@ -23,7 +23,8 @@ export async function listarLogbook(userId) {
 // todavía no se ha corrido en la base, el insert/update falla nombrando la
 // columna; en ese caso se quita y se reintenta, para que la app siga
 // funcionando (solo se pierde ese dato hasta ejecutar el SQL).
-const COLUMNAS_OPCIONALES = ["momento_complicacion"];
+// `extra` guarda los campos propios de cada especialidad (paso 5 de Camvebra).
+const COLUMNAS_OPCIONALES = ["momento_complicacion", "extra"];
 
 function columnaFaltante(mensaje) {
   const m = (mensaje || "").toLowerCase();

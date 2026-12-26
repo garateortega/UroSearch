@@ -39,7 +39,7 @@ import { guardarSnapshot, leerSnapshot } from "./offlineCache";
 import { Ico } from "./iconos";
 import { encolar, procesarCola, pendientesCount } from "./offlineQueue";
 import { MARCA, svgLogoCamvebra } from "./marca";   // Camvebra · paso 1: nombre, logo y colores según el sitio
-import { fijarUsuarioActivo, esp } from "./packs";   // Camvebra · paso 2: especialidad del usuario
+import { packDelUsuario, fijarUsuarioActivo, esp } from "./packs";   // Camvebra · pasos 2 y 3: especialidad del usuario y su logbook
 
 // ============================================================
 // NOTIFICACIONES (nivel 1: dentro de la app)
@@ -19707,7 +19707,7 @@ if (!currentUser) {
       <div key={tab} style={{flex:1,display:"flex",flexDirection:"column",minHeight:0,animation:`uro-slide-${dirTab < 0 ? "izq" : "der"} .24s cubic-bezier(.22,.8,.3,1)`}}>
       <ErrorBoundary compacto seccion={tab} onVolver={() => setTab("chat")}>
       {tab==="admin" && isAdmin && <AdminPanel currentUser={currentUser} setCurrentUser={setCurrentUser}/>}
-      {tab==="logbook" && <LogbookPanel currentUser={usuarioClinico} equipos={equipos} contexto={contexto} vista={subTabLogbook} setVista={setSubTabLogbook}/>}
+      {tab==="logbook" && <LogbookPanel currentUser={usuarioClinico} equipos={equipos} contexto={contexto} vista={subTabLogbook} setVista={setSubTabLogbook} pack={packDelUsuario(usuarioClinico)}/>}
       {(tab==="hospital" || promovida?.padre==="hospital") && <HospitalPanel pacientes={pacientes} setPacientes={setPacientes} currentUser={currentUser} tablaCirugias={tablaCirugias} setTablaCirugias={setTablaCirugias} misServiciosLista={misServiciosLista} setMisServiciosLista={setMisServiciosLista} loadingPacientes={loadingPacientes} setLoadingPacientes={setLoadingPacientes} loadingCirugias={loadingCirugias} setLoadingCirugias={setLoadingCirugias} loadingPendientes={loadingPendientes} setLoadingPendientes={setLoadingPendientes} pendientes={pendientes} setPendientes={setPendientes} equipos={equipos} setEquipos={setEquipos} invitacionesPendientes={invitacionesPendientes} setInvitacionesPendientes={setInvitacionesPendientes} users={users} subTab={promovida?.padre==="hospital" ? promovida.sub : subTabHospital} setSubTab={promovida?.padre==="hospital" ? (()=>{}) : setSubTabHospital} contexto={contexto} setContexto={setContexto} ingresoPrefill={ingresoPrefill} setIngresoPrefill={setIngresoPrefill}/>}
       {(tab==="conocimiento" || promovida?.padre==="conocimiento") && <ConocimientoHub conocimiento={conocimiento} setConocimiento={setConocimiento} isAdmin={isAdmin} currentUser={currentUser} videos={videos} setVideos={setVideos} setPlayingVideo={setPlayingVideo} imagenesChat={imagenesChat} setImagenesChat={setImagenesChat} mapaTema={mapaTema} setMapaTema={setMapaTema} mapaActual={mapaActual} setMapaActual={setMapaActual} mapaLoading={mapaLoading} generarMapa={generarMapa} topicOpen={topicOpen} setTopicOpen={setTopicOpen} mapasGuardados={mapasGuardados} onGuardarMapa={handleGuardarMapa} onEliminarMapa={handleEliminarMapa} onCargarMapaGuardado={cargarMapaGuardado} guardandoMapa={guardandoMapa} subTab={promovida?.padre==="conocimiento" ? promovida.sub : subTabBiblio} setSubTab={promovida?.padre==="conocimiento" ? (()=>{}) : setSubTabBiblio}/>}
       {tab==="videos" && <VideoLibrary videos={videos} setVideos={setVideos} isAdmin={isAdmin} setPlayingVideo={setPlayingVideo}/>}

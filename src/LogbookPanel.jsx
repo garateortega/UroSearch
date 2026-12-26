@@ -4,6 +4,9 @@
 // - Revisión/edición manual antes de guardar
 // - Métricas de la casuística personal (KPIs + gráficos SVG)
 // Estilo: mismas CSS vars y patrones del resto de UroSearch.
+// Lo propio de la especialidad (categorías, familias de procedimientos,
+// campos de patología, prompts de IA, textos de ejemplo) viene del pack:
+// prop `pack`, urología por defecto. Ver src/packs/.
 // ============================================================
 import { useState, useRef, useEffect, useMemo, useCallback, Fragment } from "react";
 import {
@@ -15,6 +18,8 @@ import { supabase } from "./supabase";
 import { uroToast, uroConfirm } from "./ui";
 import { proponerDesdeCirugia } from "./cateteres";
 import { mirarApertura, tomarApertura } from "./navegacion";
+import { PACK_POR_DEFECTO } from "./packs";
+import { MARCA } from "./marca";
 
 // Token para la Edge Function de IA: usa la sesión del usuario (la función
 // valida que el usuario exista y esté aprobado antes de llamar a Anthropic).
@@ -41,136 +46,35 @@ function anotarUsoIALogbook(data, que) {
   } catch {}
 }
 
-const CATEGORIAS_LOGBOOK = ["Endourología", "Laparoscopía", "Cirugía abierta", "Cistoscopía", "Biopsia prostática", "Uretra / genital", "Procedimiento de box", "Otro"];
+// Las categorías del registro vienen del pack (pack.logbook.categorias).
 
 // ─── Lugar de realización ─────────────────────────────────────────
 // El mismo procedimiento cuenta distinto según dónde se hizo: una cistoscopía
 // en pabellón es actividad quirúrgica y en box es procedimiento ambulatorio.
 // Mezclarlos infla la casuística de pabellón, así que el lugar es un campo
 // aparte y no una categoría.
-const LUGARES_LOGBOOK = [["pabellon", "🔪 Pabellón"], ["box", "🏥 Box / policlínico"]];
-const LABEL_LUGAR = Object.fromEntries(LUGARES_LOGBOOK);
-const esBox = (r) => (r?.lugar || "pabellon") === "box";
+// Lugares, roles y filtros de rol vienen del pack (ver dentro del componente).
+// Los procedimientos típicos de box vienen del pack (pack.logbook.procedimientosBox).
 
-// Procedimientos que típicamente se hacen en box. Se ofrecen como atajo al
-// elegir ese lugar; el campo sigue siendo texto libre.
-const PROCEDIMIENTOS_BOX = [
-  "Cistostomía",
-  "Cambio de cistostomía",
-  "Cistoscopía diagnóstica",
-  "Cistografía",
-  "Uretrocistografía retrógrada",
-  "Uretrocistografía miccional",
-  "Biopsia prostática transrectal",
-  "Biopsia prostática transperineal",
-  "Instilación intravesical",
-  "Cateterismo uretral dificultoso",
-  "Retiro de catéter JJ",
-  "Dilatación uretral",
-];
-const ROLES = [["cirujano", "Cirujano principal"], ["primer_ayudante", "1er ayudante"], ["segundo_ayudante", "2do ayudante"], ["tercer_ayudante", "3er ayudante"], ["cuarto_ayudante", "4to ayudante"], ["observador", "Observador"]];
-const ROLES_AYUDANTE = ["primer_ayudante", "segundo_ayudante", "tercer_ayudante", "cuarto_ayudante"]; // cuentan como "ayudante" en las métricas
-
-// Filtros de rol disponibles en las métricas
-const FILTROS_ROL = [
-  ["todos", "Todos"],
-  ["cirujano", "Cirujano principal"],
-  ["ayudante", "Cualquier ayudantía"],
-  ["primer_ayudante", "1er ayudante"],
-  ["segundo_ayudante", "2do ayudante"],
-  ["tercer_ayudante", "3er ayudante"],
-  ["cuarto_ayudante", "4to ayudante"],
-  ["observador", "Observador"],
-];
-const ES_FILTRO_AYUDANTE = ["ayudante", "primer_ayudante", "segundo_ayudante", "tercer_ayudante", "cuarto_ayudante"];
-const cumpleRol = (r, filtro) =>
-  filtro === "todos" ? true
-  : filtro === "ayudante" ? ROLES_AYUDANTE.includes(r.rol)
-  : r.rol === filtro;
+// Filtros de rol de las métricas: todos, cada rol y, si hay varias ayudantías,
+// una opción que las junta.
+function filtrosRol(L) {
+  const out = [["todos", "Todos"]];
+  L.roles.forEach(([id, label]) => {
+    if (id === L.rolesAyudante[0] && L.rolesAyudante.length > 1) out.push(["ayudante", L.terminos.cualquierAyudantia]);
+    out.push([id, label]);
+  });
+  return out;
+}
 
 // ─── Agrupación de procedimientos ───
 // Junta las variantes de una misma intervención (técnicas, lateralidad, siglas)
-// bajo una sola familia, para que las métricas no queden fragmentadas.
-// Se compara SIN tildes y en minúsculas, así "prostata" y "próstata" son lo mismo.
+// bajo una sola familia, para que las métricas no queden fragmentadas. Las
+// familias vienen del pack. Se compara SIN tildes y en minúsculas, así
+// "prostata" y "próstata" son lo mismo.
 const sinTildes = (t) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-const C = "\\s*(?:de\\s+|del\\s+|la\\s+|los\\s+)?"; // conectores opcionales: "RTU de prostata"
 
-const FAMILIAS = [
-  // ── LITIASIS ── RIRS (renal) y URS (ureteral) son procedimientos DISTINTOS
-  [/nlpc|pcnl|mini\s*perc|nefrolitotomia\s*percut|percutanea/,                       "Nefrolitotomía percutánea (NLPC)"],
-  [/rirs|retrograda\s*intrarrenal|ureterorrenoscopia\s*flex|urs\s*flex|nefrolitotomia\s*(endosc|flex|laser)/, "Nefrolitotomía endoscópica (RIRS)"],
-  [/ureterolitotomia|ureteroscopia|ureterorrenoscopia|\burs\b|\bursl\b/,             "Ureterolitotomía endoscópica (URS)"],
-  [/litotricia\s*extracorp|\bleco\b|\beswl\b/,                                      "Litotricia extracorpórea (LEC)"],
-  [/cistolitotomia|cistolitotricia|litotricia\s*vesical|litotripsia\s*vesical/,       "Cistolitotomía"],
-  [/pielolitotomia/,                                                                 "Pielolitotomía"],
-
-  // ── ENDOUROLOGÍA / VÍA URINARIA ──
-  [/doble\s*j|\bjj\b|pigtail|cateter\s*ureteral/,                                   "Catéter doble J (instalación/cambio/retiro)"],
-  [/nefrostomia/,                                                                    "Nefrostomía percutánea"],
-  [/(botox|toxina\s*botulinica|onabotulinum)/,                                       "Botox intravesical"],
-  [/cistoscopia|uretrocistoscopia/,                                                  "Cistoscopía"],
-  [/uretrotomia\s*interna|uretrotomia/,                                              "Uretrotomía interna"],
-  [/talla\s*vesical|cistostomia|puncion\s*vesical/,                                  "Cistostomía / talla vesical"],
-  [/dilatacion\s*uretral/,                                                           "Dilatación uretral"],
-
-  // ── RESECCIONES TRANSURETRALES ──
-  [new RegExp("rtu\\s*-?\\s*v\\b|rtu" + C + "vesic|rtu" + C + "(tumor|lesion)|reseccion\\s*transuretral" + C + "(tumor\\s*)?vesic"), "RTU vesical (RTU-V)"],
-  [new RegExp("rtu\\s*-?\\s*p\\b|rtu" + C + "prostat|reseccion\\s*transuretral" + C + "prostat|\\brtup\\b"),                        "RTU prostática (RTU-P)"],
-  [/reseccion\s*transuretral/,                                                       "Resección transuretral (otra)"],
-
-  // ── ESCROTO Y TESTÍCULO ── (la lateralidad nunca separa)
-  [/eversion.*tunica|tunica\s*vaginal|winkelmann|jaboulay|\blord\b/,                "Eversión de túnica vaginal"],
-  [/orqu[ii]?d?ectomia|orquiectomia|orquidectomia/,                                  "Orquiectomía"],
-  [/orquidopexia|orquiopexia|criptorquid|descenso\s*testicular/,                     "Orquidopexia"],
-  [/hidrocelectomia|hidrocele/,                                                      "Hidrocelectomía"],
-  [/varicocelectomia|varicocele/,                                                    "Varicocelectomía"],
-  [/espermatocele|epididimectomia|quiste\s*epididim/,                                "Cirugía de epidídimo"],
-  [/vasectomia|vasovasostomia/,                                                      "Vasectomía"],
-  [/aseo.*(escrotal|escroto|perine|genital)|debridamiento.*(escrotal|perine|genital|fournier)|fournier/, "Aseo quirúrgico escrotal/perineal"],
-  [/exploracion\s*escrotal|torsion\s*testicular|detorsion/,                          "Exploración escrotal"],
-  [/biopsia\s*testicular|\btese\b|\bmicrotese\b/,                                  "Biopsia testicular"],
-  [/protesis\s*testicular/,                                                          "Prótesis testicular"],
-
-  // ── PENE Y URETRA ──
-  [/circuncision|postectomia|fimosis|parafimosis/,                                   "Circuncisión"],
-  [/frenulo|frenuloplastia/,                                                         "Frenuloplastía"],
-  [/meatotomia|meatoplastia/,                                                        "Meatotomía"],
-  [/uretroplastia/,                                                                  "Uretroplastía"],
-  [/protesis\s*peneana|implante\s*peneano/,                                          "Prótesis peneana"],
-  [/priapismo/,                                                                      "Cirugía de priapismo"],
-
-  // ── PRÓSTATA ── PTV (transvesical, por HBP) ≠ radical (oncológica)
-  [/\bptv\b|prostatectomia\s*(transvesic|suprapub|simple)|adenomectomia/,           "Adenomectomía prostática (PTV)"],
-  [/prostatectomia\s*radical|\bprr\b|prostatectomia\s*(abierta|laparosc|robot|retropub)/, "Prostatectomía radical"],
-  [/biopsia\s*prostat|biopsia\s*(transrectal|transperineal)|biopsia\s*por\s*fusion/, "Biopsia prostática"],
-
-  // ── RIÑÓN Y VÍA ALTA ──
-  [/nefroureterectomia/,                                                             "Nefroureterectomía"],
-  [/nefrectomia\s*parcial|tumorectomia\s*renal/,                                     "Nefrectomía parcial"],
-  [/nefrectomia/,                                                                    "Nefrectomía"],
-  [/pieloplastia/,                                                                   "Pieloplastía"],
-  [/adrenalectomia|suprarrenalectomia/,                                              "Adrenalectomía"],
-  [/reimplante\s*ureteral|ureteroneocist/,                                           "Reimplante ureteral"],
-  [/anastomosis\s*ureter|ureteroureterostomia/,                                      "Anastomosis ureteral"],
-
-  // ── VEJIGA Y ONCOLOGÍA MAYOR ──
-  [/cistectomia/,                                                                    "Cistectomía"],
-  [/linfadenectomia|\brplnd\b/,                                                      "Linfadenectomía"],
-  [/diverticulectomia\s*vesical|diverticulo\s*vesical/,                              "Diverticulectomía vesical"],
-  [/cistoplastia|ampliacion\s*vesical/,                                              "Cistoplastía de ampliación"],
-
-  // ── PISO PÉLVICO / INCONTINENCIA ──
-  [/\bsling\b|\btvt\b|\btot\b|cinta\s*suburetral/,                               "Sling suburetral"],
-  [/esfinter\s*urinario\s*artificial|\baus\b/,                                      "Esfínter urinario artificial"],
-
-  // ── OTROS ──
-  [/hernioplastia|herniorrafia|hernia\s*inguinal/,                                   "Hernioplastía inguinal"],
-  [/trasplante\s*renal/,                                                             "Trasplante renal"],
-  [/fistula/,                                                                        "Cirugía de fístula"],
-  [/biopsia\s*renal/,                                                                "Biopsia renal"],
-];
-
-function familiaProc(nombre) {
+function familiaProc(nombre, familias) {
   let t = sinTildes(nombre).trim();
   if (!t) return "Sin especificar";
   // La lateralidad y algunos calificativos no deben separar familias
@@ -178,7 +82,7 @@ function familiaProc(nombre) {
     .replace(/\b(derech[ao]|izquierd[ao]|bilateral|unilateral|izq|der|\(d\)|\(i\))\b/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  for (const [re, fam] of FAMILIAS) if (re.test(t)) return fam;
+  for (const [re, fam] of familias) if (re.test(t)) return fam;
   // Si no calza con ninguna familia conocida, se normaliza fuerte para que las
   // variantes de escritura del MISMO procedimiento terminen en el mismo grupo:
   // se quitan la vía de abordaje, los conectores y la puntuación.
@@ -214,7 +118,6 @@ const GRADOS_CLAVIEN = [
   { v: "V",    complicacion: true, escala: "clavien", grado: "V",    label: "Clavien V — fallecimiento" },
 ];
 const GRADO_POR_VALOR = Object.fromEntries(GRADOS_CLAVIEN.map((e) => [e.v, e]));
-const MOMENTOS_COMPLICACION = [["intraoperatoria", "🔪 Intraoperatoria"], ["postoperatoria", "🏥 Post-operatoria"]];
 
 function valorEvento(r) {
   if (r?.escala_complicacion === "incidente") return "incidente";
@@ -222,11 +125,11 @@ function valorEvento(r) {
   return GRADO_POR_VALOR[String(r.clavien || "")] ? String(r.clavien) : "I";
 }
 
-function etiquetaEvento(r) {
+function etiquetaEventoDe(r, MOM) {
   if (r?.escala_complicacion === "incidente") return "Incidente · sin consecuencia";
   if (!r?.complicacion) return "";
   const m = r.momento_complicacion || "intraoperatoria";
-  const mm = m === "postoperatoria" ? "Post-op" : m === "ambas" ? "Intra+post" : "Intraop";
+  const mm = m === "postoperatoria" ? MOM.postoperatoria.corto : m === "ambas" ? MOM.ambas.corto : MOM.intraoperatoria.corto;
   return r.clavien ? `${mm} · CD ${r.clavien}` : mm;
 }
 
@@ -291,7 +194,6 @@ function aplicarEvento(set, v) {
   if (v === "ninguno") { set("detalles_complicacion", ""); set("momento_complicacion", "intraoperatoria"); }
 }
 
-const LABEL_MOMENTO = { intraoperatoria: "Intraoperatoria", postoperatoria: "Post-operatoria", ambas: "Intra y post-operatoria" };
 const esIntra = (r) => !!r.complicacion && (r.momento_complicacion || "intraoperatoria") !== "postoperatoria";
 const esPost = (r) => !!r.complicacion && ["postoperatoria", "ambas"].includes(r.momento_complicacion || "intraoperatoria");
 
@@ -303,11 +205,12 @@ function hoyLocal() {
 }
 // La fecha se pone al abrir el formulario. Antes quedaba fija al cargar la app,
 // y quien la dejaba abierta de un día para otro registraba con la fecha de ayer.
-const registroVacio = () => ({ ...REGISTRO_VACIO, fecha: hoyLocal() });
+// El rol y el lugar de partida son los primeros del pack.
+const registroVacioDe = (L) => ({ ...REGISTRO_VACIO, fecha: hoyLocal(), rol: L.rolPrincipal, lugar: L.lugares[0][0] });
 const REGISTRO_VACIO = {
   fecha: "",
   iniciales: "", ficha_clinica: "", rut: "", edad: "", sexo: "", diagnostico_pre: "", diagnostico_post: "",
-  procedimiento: "", intervencion: "", categoria: "", lateralidad: "", rol: "cirujano", lugar: "pabellon",
+  procedimiento: "", intervencion: "", categoria: "", lateralidad: "", rol: "", lugar: "",
   cirujano: "", ayudantes: "", anestesia: "", hora_inicio: "", hora_termino: "",
   duracion_min: "", sangrado_ml: "", tamano_litiasis_mm: "", tamano_prostata_cc: "",
   hallazgos: "", tecnica: "",
@@ -317,6 +220,8 @@ const REGISTRO_VACIO = {
   control_stone_free: "", control_imagen_detalle: "",
   // Control post-operatorio: cómo llegó el paciente al control (comentario + Clavien-Dindo)
   control_fecha: "", control_evolucion: "", control_resultado: "",
+  // Campos propios del pack (columna jsonb `extra`)
+  extra: {},
 };
 
 // ─── Comprime la foto en el navegador antes de enviarla (máx 1568 px, JPEG) ───
@@ -360,86 +265,33 @@ const OPCIONES_CONTROL_POSTOP = [
 const LABEL_CONTROL_POSTOP = Object.fromEntries(OPCIONES_CONTROL_POSTOP);
 
 // ─── Campos de patología según el procedimiento ───────────────────
-// No todos los datos aplican a toda cirugía: el peso de la pieza y la extensión
-// solo tienen sentido si se resecó un órgano, y la presencia de músculo en la
-// muestra es una pregunta exclusiva de la RTU-V (define si el T es evaluable).
-// Mostrar los seis campos siempre obliga a leer y descartar; se muestran solo
-// los que corresponden.
-const EXTENSION_PROSTATA = ["Órgano-confinada (pT2)", "Extraprostática (pT3a)", "Invade vesículas seminales (pT3b)", "Invade estructuras vecinas (pT4)"];
-const EXTENSION_RENAL = ["Limitada al riñón", "Invade grasa perirrenal", "Invade vena renal / VCI", "Invade más allá de Gerota"];
-const EXTENSION_VESICAL = ["No músculo-invasor (Ta / T1 / CIS)", "Músculo-invasor (T2+)", "No evaluable"];
-const MUSCULO_MUESTRA = [["presente", "Sí, hay músculo detrusor"], ["ausente", "No hay músculo detrusor"], ["no_evaluable", "No evaluable"]];
-
-// Devuelve qué campos mostrar para un procedimiento dado.
-function camposPatologia(procedimiento) {
-  const t = sinTildes(procedimiento || "");
-  const esProstatectomia = /prostatectomia|adenomectomia|rtu\s*-?\s*p|rtup|reseccion transuretral de prostata|holep|enucleacion/.test(t);
-  const esRtuv = /rtu\s*-?\s*v|rtuv|reseccion transuretral de (vejiga|tumor vesical)|tumor vesical/.test(t);
-  const esRenal = /nefrectomia|nefroureterectomia|tumorectomia renal|nefrourectomia/.test(t);
-  const esBxProstata = /biopsia\s*prostat/.test(t);
-  return {
-    isup: esProstatectomia || esBxProstata,
-    peso: esProstatectomia || esRenal,          // peso de la pieza operatoria
-    extension: esProstatectomia ? EXTENSION_PROSTATA : esRenal ? EXTENSION_RENAL : esRtuv ? EXTENSION_VESICAL : null,
-    margenes: esProstatectomia || esRenal,
-    musculo: esRtuv,
-    etiquetaPeso: esRenal ? "Peso de la pieza (g)" : "Peso de la próstata / tejido resecado (g)",
-  };
-}
+// Cuáles se muestran (ISUP, peso, extensión, márgenes, músculo) lo decide el pack.
+const camposPatologia = (procedimiento, L) => L.camposPatologia(sinTildes(procedimiento || ""));
 const esClavienMayor = (v) => ["clavien_3a", "clavien_3b", "clavien_4a", "clavien_4b", "clavien_5"].includes(v);
 
 // ─── Detecta el rol del usuario según su nombre en el protocolo ───
-function detectarRol(nombreUsuario, cirujano, ayudantes) {
-  if (!nombreUsuario) return "cirujano";
+function detectarRol(nombreUsuario, cirujano, ayudantes, L) {
+  if (!nombreUsuario) return L.rolPrincipal;
   const norm = (s) => (s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   // Usa apellidos/palabras significativas del usuario (≥4 letras, sin "dr")
   const tokens = norm(nombreUsuario).split(/[\s.,]+/).filter((t) => t.length >= 4 && !["doctor"].includes(t));
   const aparece = (campo) => tokens.some((t) => norm(campo).includes(t));
-  if (aparece(cirujano)) return "cirujano";
+  if (aparece(cirujano)) return L.rolPrincipal;
   if (aparece(ayudantes)) {
     // El orden en que aparece en la lista del protocolo indica la ayudantía:
     // "Dr. X, Dr. Y, Dr. Z" → 1er, 2do y 3er ayudante respectivamente.
     const lista = String(ayudantes || "").split(/[,;/]|\by\b|\n/).map((x) => x.trim()).filter(Boolean);
     const idx = lista.findIndex((x) => tokens.some((t) => norm(x).includes(t)));
-    const porOrden = ["primer_ayudante", "segundo_ayudante", "tercer_ayudante", "cuarto_ayudante"];
-    return porOrden[idx] || "primer_ayudante";
+    const porOrden = L.rolesAyudante;
+    return porOrden[idx] || porOrden[0] || L.rolPrincipal;
   }
-  return "cirujano";
+  return L.rolPrincipal;
 }
 
 // ─── Extracción con IA (visión) vía la misma edge function del chat ───
-async function extraerDeFotos(items) {
-  const instrucciones = `Analiza la(s) foto(s) de este protocolo operatorio de urología y extrae los datos en JSON.
-Responde SOLO con un objeto JSON válido, sin markdown, sin backticks, sin texto adicional.
-Si un dato no aparece en el documento, usa null. NO inventes datos.
-
-Esquema exacto:
-{
-  "fecha": "YYYY-MM-DD o null",
-  "iniciales": "NOMBRE COMPLETO del paciente tal como aparece en el protocolo (ej: 'Juan Pérez Mora'). Si solo hay iniciales, deja las iniciales. null si no aparece",
-  "ficha_clinica": "número de ficha clínica / FC / N° de ficha o null",
-  "rut": "RUT del paciente (formato 12.345.678-9) o null",
-  "edad": numero o null,
-  "sexo": "M" | "F" | null,
-  "diagnostico_pre": "diagnóstico preoperatorio o null",
-  "diagnostico_post": "diagnóstico postoperatorio o null",
-  "procedimiento": "nombre de la cirugía realizada, estandarizado (ej: 'Ureterolitectomía endoscópica', 'RTU próstata', 'Nefrectomía radical laparoscópica') o null",
-  "categoria": una de ["Endourología","Laparoscopía","Cirugía abierta","Cistoscopía","Biopsia prostática","Uretra / genital","Otro"],
-  "lateralidad": "Derecha" | "Izquierda" | "Bilateral" | null,
-  "cirujano": "nombre del cirujano principal o null",
-  "ayudantes": "nombres de ayudantes separados por coma o null",
-  "anestesia": "tipo de anestesia o null",
-  "hora_inicio": "HH:MM o null",
-  "hora_termino": "HH:MM o null",
-  "duracion_min": numero de minutos (calculado de las horas si existen) o null,
-  "sangrado_ml": numero o null,
-  "hallazgos": "hallazgos operatorios resumidos o null",
-  "tecnica": "resumen breve de la técnica/descripción operatoria (máx 3 frases) o null",
-  "complicacion": true | false,
-  "detalles_complicacion": "descripción de complicación intraoperatoria o null",
-  "observaciones": "otras observaciones relevantes (drenajes, catéter JJ, sonda, biopsias enviadas) o null"
-}
-IMPORTANTE: transcribe los datos tal cual aparecen en el documento; no inventes ni completes datos que no estén.`;
+async function extraerDeFotos(items, L) {
+  // Las instrucciones son de la especialidad: vienen del pack.
+  const instrucciones = L.ia.instrucciones;
 
   const content = items.map((it) => it.mime === "application/pdf"
     ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: it.base64 } }
@@ -455,7 +307,7 @@ IMPORTANTE: transcribe los datos tal cual aparecen en el documento; no inventes 
     body: JSON.stringify({
       model: "claude-sonnet-5",
       max_tokens: 2048,
-      system: "Eres un extractor de datos clínicos de protocolos quirúrgicos de urología. Respondes exclusivamente con JSON válido. No almacenes, registres ni retengas los datos personales de los pacientes que aparezcan en las imágenes.",
+      system: L.ia.sistema,
       messages: [{ role: "user", content }],
     }),
   });
@@ -563,12 +415,12 @@ function RenombrarGrupo({ origen, onRenombrar, onCancelar }) {
   );
 }
 
-function BarrasHorizontales({ items, color = "var(--primario)", onItem }) {
+function BarrasHorizontales({ items, color = "var(--primario)", onItem, verTitulo = "Ver estas cirugías" }) {
   const max = Math.max(1, ...items.map((i) => i.n));
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
       {items.map((it) => (
-        <div key={it.label} onClick={onItem ? () => onItem(it) : undefined} style={onItem ? { cursor: "pointer" } : undefined} title={onItem ? "Ver estas cirugías" : undefined}>
+        <div key={it.label} onClick={onItem ? () => onItem(it) : undefined} style={onItem ? { cursor: "pointer" } : undefined} title={onItem ? verTitulo : undefined}>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-1)", marginBottom: 2 }}>
             <span style={{ color: "var(--texto)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", paddingRight: 8 }}>{it.label}</span>
             <span style={{ color: "var(--texto-sec)", fontWeight: 600, flexShrink: 0 }}>{it.n}{it.extra ? ` · ${it.extra}` : ""}</span>
@@ -638,7 +490,7 @@ function lateralidadEnNombre(nombre) {
 }
 
 // ─── Ventana para agrupar ─────────────────────────────────────────
-function AgruparModal({ registros, grupoProc, agrup, onReagrupar, onMover, onRenombrar, onQuitarAlias, onQuitarMovido, onAbrir, onClose }) {
+function AgruparModal({ registros, grupoProc, agrup, familias, roles, T, onReagrupar, onMover, onRenombrar, onQuitarAlias, onQuitarMovido, onAbrir, onClose }) {
   const [sel, setSel] = useState([]);              // grupos marcados para unir / renombrar
   const [grupoAbierto, setGrupoAbierto] = useState(null);
   const [fila, setFila] = useState(null);          // { clave, modo: "mover" | "editar" | "ver" }
@@ -668,7 +520,7 @@ function AgruparModal({ registros, grupoProc, agrup, onReagrupar, onMover, onRen
   const q = sinTildes(buscar).trim();
   const visibles = q ? grupos.filter((g) => sinTildes(g.nombre).includes(q) || g.filas.some((f) => sinTildes(f.nombre).includes(q))) : grupos;
   const nombresGrupos = grupos.map((g) => g.nombre);
-  const otrosConocidos = useMemo(() => [...new Set(FAMILIAS.map(([, f]) => agrup.alias[f] || f))].filter((f) => !nombresGrupos.includes(f)).sort((a, b) => a.localeCompare(b)), [agrup, nombresGrupos.join("|")]);
+  const otrosConocidos = useMemo(() => [...new Set(familias.map(([, f]) => agrup.alias[f] || f))].filter((f) => !nombresGrupos.includes(f)).sort((a, b) => a.localeCompare(b)), [agrup, familias, nombresGrupos.join("|")]);
   const unirEn = (nombre) => { const n = nombre.trim(); if (!n) return; onReagrupar(sel, n); setSel([]); };
   const abrirFila = (f, modo) => {
     if (fila?.clave === f.clave && fila.modo === modo) { setFila(null); return; }
@@ -703,7 +555,7 @@ function AgruparModal({ registros, grupoProc, agrup, onReagrupar, onMover, onRen
           <button type="button" onClick={() => corregir(regs)} disabled={!cambia || ocupado} style={accion(cambia && !ocupado)}>{ocupado ? "Guardando…" : "Guardar"}</button>
         </div>
         <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)", marginTop: 5, lineHeight: 1.45 }}>
-          {t ? <>Quedará en <b>{grupoProc(t)}</b>. </> : null}{regs.length > 1 ? `Se corrige en las ${regs.length} cirugías.` : "Se corrige en el registro."}
+          {t ? <>Quedará en <b>{grupoProc(t)}</b>. </> : null}{regs.length > 1 ? `Se corrige en ${T.las} ${regs.length} ${T.regN}.` : "Se corrige en el registro."}
         </div>
       </div>
     );
@@ -713,7 +565,7 @@ function AgruparModal({ registros, grupoProc, agrup, onReagrupar, onMover, onRen
     <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: "var(--fondo)", border: "0.5px solid var(--borde)", borderRadius: 14, padding: 16, width: "100%", maxWidth: 620, maxHeight: "88dvh", overflowY: "auto", WebkitOverflowScrolling: "touch" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-          <div style={{ fontSize: 17, fontWeight: 700, color: "var(--texto)" }}>🧩 Agrupar cirugías</div>
+          <div style={{ fontSize: 17, fontWeight: 700, color: "var(--texto)" }}>🧩 Agrupar {T.regN}</div>
           <button onClick={onClose} aria-label="Cerrar" style={{ background: "none", border: "none", fontSize: 20, color: "var(--texto-ter)", cursor: "pointer", lineHeight: 1 }}>✕</button>
         </div>
         <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-sec)", marginBottom: 12, lineHeight: 1.5 }}>
@@ -757,7 +609,7 @@ function AgruparModal({ registros, grupoProc, agrup, onReagrupar, onMover, onRen
                         <div key={f.clave} style={{ background: "var(--superficie)", border: "0.5px solid var(--borde)", borderRadius: 8, padding: "9px 11px" }}>
                           <div style={{ fontSize: "var(--fs-1)", fontWeight: 600, color: "var(--texto)", overflowWrap: "anywhere" }}>{f.nombre}</div>
                           <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)", marginTop: 2 }}>
-                            {n === 1 ? [fechaCorta(r0), r0.iniciales].filter(Boolean).join(" · ") : `${n} cirugías`}
+                            {n === 1 ? [fechaCorta(r0), r0.iniciales].filter(Boolean).join(" · ") : `${n} ${T.regN}`}
                             {movido && <> · lo moviste aquí <button type="button" onClick={() => onQuitarMovido(f.clave)} style={{ background: "none", border: "none", padding: 0, color: "var(--primario)", fontSize: "var(--fs-0)", fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}>deshacer</button></>}
                           </div>
                           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 7 }}>
@@ -786,7 +638,7 @@ function AgruparModal({ registros, grupoProc, agrup, onReagrupar, onMover, onRen
                               {f.regs.map((r) => (
                                 <div key={r.id} style={{ borderTop: "0.5px solid var(--borde)", paddingTop: 6 }}>
                                   <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                                    <span style={{ flex: "1 1 150px", minWidth: 0, fontSize: "var(--fs-0)", color: "var(--texto)" }}>{[fechaCorta(r), r.iniciales, latTxt(r), (ROLES.find(([id]) => id === r.rol) || [, r.rol])[1]].filter(Boolean).join(" · ")}</span>
+                                    <span style={{ flex: "1 1 150px", minWidth: 0, fontSize: "var(--fs-0)", color: "var(--texto)" }}>{[fechaCorta(r), r.iniciales, latTxt(r), (roles.find(([id]) => id === r.rol) || [, r.rol])[1]].filter(Boolean).join(" · ")}</span>
                                     <button type="button" onClick={() => { setUno(uno === r.id ? null : r.id); setTexto(r.procedimiento || ""); }} style={chico}>Corregir</button>
                                     <button type="button" onClick={() => onAbrir(r)} style={{ ...chico, color: "var(--texto-sec)" }}>Abrir</button>
                                   </div>
@@ -803,7 +655,7 @@ function AgruparModal({ registros, grupoProc, agrup, onReagrupar, onMover, onRen
               </div>
             );
           })}
-          {visibles.length === 0 && <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-ter)", textAlign: "center", padding: 14 }}>{registros.length ? "Nada coincide con esa búsqueda." : "Aún no tienes cirugías registradas."}</div>}
+          {visibles.length === 0 && <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-ter)", textAlign: "center", padding: 14 }}>{registros.length ? "Nada coincide con esa búsqueda." : `Aún no tienes ${T.regN} ${T.registradas}.`}</div>}
         </div>
 
         {Object.keys(agrup.alias).length > 0 && (
@@ -823,12 +675,14 @@ function AgruparModal({ registros, grupoProc, agrup, onReagrupar, onMover, onRen
 }
 
 // ─── Heurística: ¿es una cirugía oncológica? (por procedimiento/diagnóstico) ───
-function esOncologica(r) {
+// La expresión viene del pack; sin ella, ninguna cuenta como oncológica.
+function esOncologica(r, re) {
+  if (!re) return false;
   const t = sinTildes(
     (r.procedimiento || "") + " " + (r.intervencion || "") + " " +
     (r.diagnostico_pre || "") + " " + (r.diagnostico_post || "") + " " + (r.categoria || "")
   );
-  return /prostatectomia radical|cistectomia|nefrectomia|nefroureterectomia|orquiectomia|penectomia|linfadenectomia|adrenalectomia|rtuv|rtu v|tumor|cancer|neoplasia|oncolog|carcinoma|masa renal|biopsia prostatica/.test(t);
+  return re.test(t);
 }
 
 // ─── Gráfico de dispersión: cada punto es una cirugía (x = orden temporal, y = valor) ───
@@ -905,7 +759,27 @@ function participaEnTexto(nombreMiembro, textoParticipante) {
 // ============================================================
 // COMPONENTE PRINCIPAL
 // ============================================================
-export default function LogbookPanel({ currentUser, equipos = [], contexto = "personal", vista = "lista", setVista }) {
+export default function LogbookPanel({ currentUser, equipos = [], contexto = "personal", vista = "lista", setVista, pack = PACK_POR_DEFECTO }) {
+  // Todo lo propio de la especialidad (categorías, familias, IA, textos).
+  const L = pack.logbook;
+  const esOnco = useCallback((r) => esOncologica(r, L.regexOncologica), [L]);
+  // Roles, lugares, momentos de complicación y palabras de la pantalla.
+  const T = L.terminos, MOM = L.momentos;
+  const ROLES = L.roles, ROLES_AYUDANTE = L.rolesAyudante, ROL_PRINCIPAL = L.rolPrincipal;
+  const ROL_OBSERVADOR = ROLES[ROLES.length - 1][0];   // el último rol cuenta como observador
+  const LUGARES_LOGBOOK = L.lugares, LUGAR_BASE = L.lugares[0][0];
+  const esBox = (r) => (r?.lugar || LUGAR_BASE) === L.lugarBox;
+  const etiquetaCortaLugar = (r) => (LUGARES_LOGBOOK.find(([v]) => v === r.lugar) || [, , r.lugar])[2];
+  const FILTROS_ROL = filtrosRol(L);
+  const ES_FILTRO_AYUDANTE = ["ayudante", ...ROLES_AYUDANTE];
+  const cumpleRol = (r, filtro) =>
+    filtro === "todos" ? true
+    : filtro === "ayudante" ? ROLES_AYUDANTE.includes(r.rol)
+    : r.rol === filtro;
+  const MOMENTOS_COMPLICACION = [["intraoperatoria", MOM.intraoperatoria.boton], ["postoperatoria", MOM.postoperatoria.boton]];
+  const LABEL_MOMENTO = { intraoperatoria: MOM.intraoperatoria.etiqueta, postoperatoria: MOM.postoperatoria.etiqueta, ambas: MOM.ambas.etiqueta };
+  const etiquetaEvento = (r) => etiquetaEventoDe(r, MOM);
+  const registroVacio = () => registroVacioDe(L);
   const [registros, setRegistros] = useState([]);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
@@ -943,9 +817,9 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
   };
   // Grupo que le toca por su nombre, sin contar si se movió a mano.
   const grupoAutomatico = useCallback((nombre) => {
-    const fam = familiaProc(nombre);
+    const fam = familiaProc(nombre, L.familias);
     return agrup.alias[fam] || fam;
-  }, [agrup]);
+  }, [agrup, L]);
   // Grupo definitivo de un registro.
   const grupoProc = useCallback((nombre) => agrup.movidos[claveNombre(nombre)] || grupoAutomatico(nombre), [agrup, grupoAutomatico]);
   // Une o renombra: todo lo que hoy cae en `origenes` pasa a llamarse `destino`.
@@ -1044,7 +918,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
   // Convierte la respuesta de la IA en un objeto de formulario. El "Nombre de
   // intervención" se autocompleta con el procedimiento detectado (editable).
   const datosAReg = (datos) => {
-    const rolDetectado = detectarRol(currentUser?.nombre, datos.cirujano, datos.ayudantes);
+    const rolDetectado = detectarRol(currentUser?.nombre, datos.cirujano, datos.ayudantes, L);
     const proc = datos.procedimiento || "";
     return {
       fecha: datos.fecha || hoyLocal(),
@@ -1057,7 +931,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       diagnostico_post: datos.diagnostico_post || "",
       procedimiento: proc,
       intervencion: proc, // autocompletado; el usuario puede cambiarlo
-      categoria: CATEGORIAS_LOGBOOK.includes(datos.categoria) ? datos.categoria : "Otro",
+      categoria: L.categorias.includes(datos.categoria) ? datos.categoria : "Otro",
       lateralidad: datos.lateralidad || "",
       rol: rolDetectado,
       cirujano: datos.cirujano || "",
@@ -1096,7 +970,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
         setExtractProgreso(null);
         setFotos(comprimidas);
         try {
-          const datos = await extraerDeFotos(comprimidas);
+          const datos = await extraerDeFotos(comprimidas, L);
           setReg((prev) => ({ ...prev, ...datosAReg(datos) }));
           setExtraidoOk(true);
         } catch (err) {
@@ -1109,7 +983,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
         for (let i = 0; i < comprimidas.length; i++) {
           setExtractProgreso({ i: i + 1, n: comprimidas.length });
           let datos = {};
-          try { datos = await extraerDeFotos([comprimidas[i]]); } catch { datos = {}; }
+          try { datos = await extraerDeFotos([comprimidas[i]], L); } catch { datos = {}; }
           drafts.push({ reg: { ...registroVacio(), ...datosAReg(datos) }, foto: comprimidas[i] });
         }
         setExtractProgreso(null);
@@ -1167,7 +1041,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       procedimiento: reg.procedimiento.trim(),
       intervencion: (reg.intervencion?.trim() || reg.procedimiento.trim()) || null,
       categoria: reg.categoria || "Otro",
-      lugar: reg.lugar === "box" ? "box" : "pabellon",
+      lugar: LUGARES_LOGBOOK.some(([v]) => v === reg.lugar) ? reg.lugar : LUGAR_BASE,
       lateralidad: reg.lateralidad || null,
       rol: reg.rol,
       cirujano: reg.cirujano.trim() || null,
@@ -1200,6 +1074,8 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       observaciones: reg.observaciones.trim() || null,
       extraido_ia: extraidoOk,
     };
+    // Campos propios del pack, en la columna `extra`. Sin campos propios no se envía.
+    if (L.camposExtra.length) datos.extra = Object.fromEntries(L.camposExtra.map((c) => [c.id, reg.extra?.[c.id] ?? ""]).filter(([, v]) => v !== ""));
 
     let result;
     if (editId) {
@@ -1238,9 +1114,9 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
         // Solo adjunta si hay un mejor match claro (único o con más coincidencias que el resto).
         if (cand.length && (cand.length === 1 || cand[0].c > cand[1].c)) {
           const m = cand[0].p;
-          const cabecera = `PROTOCOLO OPERATORIO — ${datos.procedimiento || "Cirugía"}${datos.fecha ? ` (${datos.fecha})` : ""}`;
+          const cabecera = `${T.PROTOCOLO} — ${datos.procedimiento || T.Reg1}${datos.fecha ? ` (${datos.fecha})` : ""}`;
           const lineas = [cabecera];
-          if (datos.cirujano || datos.ayudantes) lineas.push(`Cirujano: ${datos.cirujano || "—"}${datos.ayudantes ? ` · Ayudantes: ${datos.ayudantes}` : ""}`);
+          if (datos.cirujano || datos.ayudantes) lineas.push(`${T.Principal}: ${datos.cirujano || "—"}${datos.ayudantes ? ` · ${T.Ayudantes}: ${datos.ayudantes}` : ""}`);
           const dg = [datos.diagnostico_pre ? `Dg preop: ${datos.diagnostico_pre}` : "", datos.diagnostico_post ? `Dg postop: ${datos.diagnostico_post}` : ""].filter(Boolean).join(" · ");
           if (dg) lineas.push(dg);
           const tech = [datos.anestesia ? `Anestesia: ${datos.anestesia}` : "", datos.hora_inicio ? `Horario: ${String(datos.hora_inicio).slice(0, 5)}–${String(datos.hora_termino || "").slice(0, 5)}` : "", datos.sangrado_ml != null ? `Sangrado: ${datos.sangrado_ml} ml` : "", datos.duracion_min != null ? `Duración: ${datos.duracion_min} min` : ""].filter(Boolean).join(" · ");
@@ -1265,8 +1141,8 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
         const agregados = [];
         for (const comp of companeros) {
           let rolComp = null;
-          if (participaEnTexto(comp.nombre, datos.cirujano)) rolComp = "cirujano";
-          else if (participaEnTexto(comp.nombre, datos.ayudantes)) rolComp = "primer_ayudante";
+          if (participaEnTexto(comp.nombre, datos.cirujano)) rolComp = ROL_PRINCIPAL;
+          else if (participaEnTexto(comp.nombre, datos.ayudantes)) rolComp = ROLES_AYUDANTE[0] || ROL_PRINCIPAL;
           if (!rolComp) continue;
           // Se le agrega con SU rol; sin foto (el path es del bucket del que subió).
           const r = await agregarLogbookACompanero(comp.id, { ...datos, rol: rolComp });
@@ -1280,7 +1156,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
 
       // ── Catéteres: si la cirugía dejó o retiró uno, lo propone ──
       // Sin await: la cirugía ya quedó guardada y el formulario sigue su curso.
-      proponerDesdeCirugia({
+      if (L.cateteres) proponerDesdeCirugia({
         datos, logbookId: result.registro?.id, userId: currentUser.id, contexto,
         nombreLista: contexto !== "personal" ? equipos.find((e) => e.id === contexto)?.nombre || "tu equipo" : "tu lista personal",
         confirmar: uroConfirm, avisar: uroToast,
@@ -1350,23 +1226,23 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       const desde = certDesde || "0000-00-00";
       const hasta = certHasta || "9999-12-31";
       const enRango = registros.filter((r) => r.fecha && r.fecha >= desde && r.fecha <= hasta);
-      if (enRango.length === 0) { uroToast("No hay cirugías registradas en ese rango de fechas."); setCertGenerando(false); return; }
+      if (enRango.length === 0) { uroToast(`No hay ${T.regN} ${T.registradas} en ese rango de fechas.`); setCertGenerando(false); return; }
 
       // Conteo por grupo de procedimiento × rol
-      const ORD_ROLES = ["cirujano", "primer_ayudante", "segundo_ayudante", "tercer_ayudante", "cuarto_ayudante", "observador"];
+      const ORD_ROLES = ROLES.map(([id]) => id);
       const porProc = new Map();
       enRango.forEach((r) => {
         const g = grupoProc(r.procedimiento);
-        if (!porProc.has(g)) porProc.set(g, { cirujano: 0, primer_ayudante: 0, segundo_ayudante: 0, tercer_ayudante: 0, cuarto_ayudante: 0, observador: 0, total: 0 });
+        if (!porProc.has(g)) porProc.set(g, { ...Object.fromEntries(ORD_ROLES.map((id) => [id, 0])), total: 0 });
         const e = porProc.get(g);
-        e[ORD_ROLES.includes(r.rol) ? r.rol : "observador"]++;
+        e[ORD_ROLES.includes(r.rol) ? r.rol : ROL_OBSERVADOR]++;
         e.total++;
       });
       const filas = Array.from(porProc.entries()).sort((a, b) => b[1].total - a[1].total);
 
-      const nCx = enRango.filter((r) => r.rol === "cirujano").length;
+      const nCx = enRango.filter((r) => r.rol === ROL_PRINCIPAL).length;
       const nAy = enRango.filter((r) => ROLES_AYUDANTE.includes(r.rol)).length;
-      const nObs = enRango.filter((r) => r.rol === "observador").length;
+      const nObs = enRango.filter((r) => r.rol === ROL_OBSERVADOR).length;
       const nComplIntra = enRango.filter(esIntra).length;
       const nComplPost = enRango.filter(esPost).length;
       const nMayores = enRango.filter(esMayor).length;
@@ -1378,13 +1254,13 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       const doc = new jsPDF({ unit: "mm", format: "a4" });
       const W = 210, M = 18;
       let y = 20;
-      const azul = [26, 58, 92];
+      const azul = MARCA.colorPdf;
 
       // Encabezado
       doc.setFont("helvetica", "bold"); doc.setFontSize(15); doc.setTextColor(...azul);
-      doc.text("CERTIFICADO DE CASUÍSTICA QUIRÚRGICA", W / 2, y, { align: "center" }); y += 7;
+      doc.text(T.certificadoTitulo, W / 2, y, { align: "center" }); y += 7;
       doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(90);
-      doc.text("Registro personal de actividad quirúrgica — UroSearch", W / 2, y, { align: "center" }); y += 10;
+      doc.text(`${T.certificadoSubtitulo} — ${MARCA.nombre}`, W / 2, y, { align: "center" }); y += 10;
       doc.setDrawColor(...azul); doc.setLineWidth(0.5); doc.line(M, y, W - M, y); y += 8;
 
       // Identificación
@@ -1408,9 +1284,9 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       doc.text("RESUMEN", M, y); y += 6;
       doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(30);
       const resumen = [
-        `Total de cirugías registradas: ${enRango.length}`,
-        `Como cirujano principal: ${nCx}${nAy ? `   ·   Como ayudante (1º–4º): ${nAy}` : ""}${nObs ? `   ·   Como observador: ${nObs}` : ""}`,
-        `Complicaciones intraoperatorias: ${nComplIntra}   ·   Post-operatorias: ${nComplPost}`,
+        `Total de ${T.regN} ${T.registradas}: ${enRango.length}`,
+        `${T.comoPrincipal}: ${nCx}${nAy ? `   ·   ${T.comoAyudante}${T.rangoAyudantes}: ${nAy}` : ""}${nObs ? `   ·   ${T.comoObservador}: ${nObs}` : ""}`,
+        `${MOM.intraoperatoria.certificado}: ${nComplIntra}   ·   ${MOM.postoperatoria.certificado}: ${nComplPost}`,
         `Complicaciones mayores (Clavien-Dindo >= IIIa): ${nMayores}`,
       ];
       resumen.forEach((t) => {
@@ -1424,13 +1300,9 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
 
       const cols = [
         { t: "Procedimiento", x: M, w: 78, align: "left" },
-        { t: "Cx", x: M + 80, w: 12 },
-        { t: "1º", x: M + 94, w: 12 },
-        { t: "2º", x: M + 108, w: 12 },
-        { t: "3º", x: M + 122, w: 12 },
-        { t: "4º", x: M + 136, w: 12 },
-        { t: "Obs", x: M + 150, w: 12 },
-        { t: "Total", x: M + 164, w: 12 },
+        // Una columna por rol del pack, cada 14 mm desde M + 80, y el total al final.
+        ...ROLES.map(([, , abrev], i) => ({ t: abrev, x: M + 80 + i * 14, w: 12 })),
+        { t: "Total", x: M + 80 + ROLES.length * 14, w: 12 },
       ];
       const encabezadoTabla = () => {
         doc.setFillColor(238, 243, 249);
@@ -1447,8 +1319,8 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
         if (i % 2 === 1) { doc.setFillColor(248, 250, 252); doc.rect(M - 2, y - 3.9, W - 2 * M + 4, 5.6, "F"); }
         const nom = doc.splitTextToSize(nombre, 76)[0];
         doc.text(nom, M, y);
-        const vals = [v.cirujano, v.primer_ayudante, v.segundo_ayudante, v.tercer_ayudante, v.cuarto_ayudante, v.observador, v.total];
-        vals.forEach((n, j) => { const c = cols[j + 1]; doc.setFont("helvetica", j === 6 ? "bold" : "normal"); doc.text(n ? String(n) : "·", c.x + c.w / 2, y, { align: "center" }); });
+        const vals = [...ORD_ROLES.map((id) => v[id]), v.total];
+        vals.forEach((n, j) => { const c = cols[j + 1]; doc.setFont("helvetica", j === vals.length - 1 ? "bold" : "normal"); doc.text(n ? String(n) : "·", c.x + c.w / 2, y, { align: "center" }); });
         doc.setFont("helvetica", "normal");
         y += 5.6;
       });
@@ -1459,12 +1331,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       doc.setDrawColor(...azul); doc.setLineWidth(0.4); doc.line(M - 2, y - 3.5, W - M + 2, y - 3.5);
       doc.setFont("helvetica", "bold"); doc.setFontSize(8.8);
       doc.text("TOTAL", M, y);
-      const tot = [nCx,
-        enRango.filter((r) => r.rol === "primer_ayudante").length,
-        enRango.filter((r) => r.rol === "segundo_ayudante").length,
-        enRango.filter((r) => r.rol === "tercer_ayudante").length,
-        enRango.filter((r) => r.rol === "cuarto_ayudante").length,
-        nObs, enRango.length];
+      const tot = [...ORD_ROLES.map((id) => enRango.filter((r) => r.rol === id).length), enRango.length];
       tot.forEach((n, j) => { const c = cols[j + 1]; doc.text(String(n), c.x + c.w / 2, y, { align: "center" }); });
       y += 12;
 
@@ -1477,7 +1344,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       y += 4.5;
       doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(60);
       doc.text(currentUser?.nombre || "Residente", M + 41, y, { align: "center" });
-      doc.text("Tutor / Jefe de Programa", W - M - 41, y, { align: "center" });
+      doc.text(T.firmaTutor, W - M - 41, y, { align: "center" });
       y += 4.5;
       doc.setFontSize(7.5); doc.setTextColor(120);
       doc.text("Firma del profesional", M + 41, y, { align: "center" });
@@ -1492,18 +1359,18 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
         try {
           doc.saveGraphicsState();
           doc.setGState(new doc.GState({ opacity: 0.06 }));
-          doc.setFont("helvetica", "bold"); doc.setFontSize(64); doc.setTextColor(26, 58, 92);
-          doc.text("UroSearch", W / 2, 185, { align: "center", angle: 32 });
+          doc.setFont("helvetica", "bold"); doc.setFontSize(64); doc.setTextColor(...azul);
+          doc.text(MARCA.nombre, W / 2, 185, { align: "center", angle: 32 });
           doc.restoreGraphicsState();
         } catch {
           doc.setFont("helvetica", "bold"); doc.setFontSize(64); doc.setTextColor(238, 241, 246);
-          doc.text("UroSearch", W / 2, 185, { align: "center", angle: 32 });
+          doc.text(MARCA.nombre, W / 2, 185, { align: "center", angle: 32 });
         }
-        doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(26, 58, 92);
-        doc.text("UroSearch", W - M, 11, { align: "right" });
+        doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(...azul);
+        doc.text(MARCA.nombre, W - M, 11, { align: "right" });
         doc.setFont("helvetica", "normal");
         doc.setFontSize(7); doc.setTextColor(150);
-        doc.text("Generado por UroSearch · datos autorreportados por el profesional · verificar contra protocolos operatorios", M, 290);
+        doc.text(`Generado por ${MARCA.nombre} · datos autorreportados por el profesional · verificar contra protocolos operatorios`, M, 290);
         doc.text(`${p} / ${paginas}`, W - M, 290, { align: "right" });
       }
 
@@ -1545,8 +1412,8 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       fecha: r.fecha || hoyLocal(),
       iniciales: r.iniciales || "", ficha_clinica: r.ficha_clinica || "", rut: r.rut || "", edad: r.edad != null ? String(r.edad) : "", sexo: r.sexo || "",
       diagnostico_pre: r.diagnostico_pre || "", diagnostico_post: r.diagnostico_post || "",
-      procedimiento: r.procedimiento || "", intervencion: r.intervencion || r.procedimiento || "", categoria: r.categoria || "Otro", lateralidad: r.lateralidad || "", lugar: r.lugar === "box" ? "box" : "pabellon",
-      rol: r.rol || "cirujano", cirujano: r.cirujano || "", ayudantes: r.ayudantes || "",
+      procedimiento: r.procedimiento || "", intervencion: r.intervencion || r.procedimiento || "", categoria: r.categoria || "Otro", lateralidad: r.lateralidad || "", lugar: LUGARES_LOGBOOK.some(([v]) => v === r.lugar) ? r.lugar : LUGAR_BASE,
+      rol: r.rol || ROL_PRINCIPAL, cirujano: r.cirujano || "", ayudantes: r.ayudantes || "",
       anestesia: r.anestesia || "", hora_inicio: (r.hora_inicio || "").slice(0, 5), hora_termino: (r.hora_termino || "").slice(0, 5),
       duracion_min: r.duracion_min != null ? String(r.duracion_min) : "", sangrado_ml: r.sangrado_ml != null ? String(r.sangrado_ml) : "",
       tamano_litiasis_mm: r.tamano_litiasis_mm != null ? String(r.tamano_litiasis_mm) : "", tamano_prostata_cc: r.tamano_prostata_cc != null ? String(r.tamano_prostata_cc) : "",
@@ -1559,6 +1426,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
         return { complicacion: e.complicacion, clavien: e.grado || "", escala_complicacion: e.escala || "", momento_complicacion: r.momento_complicacion === "postoperatoria" ? "postoperatoria" : "intraoperatoria" }; })(),
       detalles_complicacion: r.detalles_complicacion || "",
       observaciones: r.observaciones || "",
+      extra: r.extra || {},
     });
     setError("");
     setVista("nueva");
@@ -1583,6 +1451,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
     const cols = ["fecha", "iniciales", "ficha_clinica", "rut", "edad", "sexo", "procedimiento", "categoria", "lugar", "lateralidad", "rol", "cirujano", "ayudantes", "diagnostico_pre", "diagnostico_post", "anestesia", "duracion_min", "sangrado_ml", "tamano_litiasis_mm", "tamano_prostata_cc", "biopsia_resultado", "biopsia_isup", "biopsia_peso_g", "biopsia_extension", "biopsia_margenes", "rtuv_musculo", "control_stone_free", "control_imagen_detalle", "control_fecha", "control_resultado", "control_evolucion", "complicacion", "momento_complicacion", "escala_complicacion", "clavien", "detalles_complicacion", "hallazgos", "observaciones"];
     const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const filas = [cols.join(";"), ...registros.map((r) => cols.map((c) => esc(c === "complicacion" ? (r[c] ? "Sí" : "No") : c === "momento_complicacion" ? (r.complicacion ? (LABEL_MOMENTO[r[c] || "intraoperatoria"]) : "") : c === "control_resultado" ? (LABEL_CONTROL_POSTOP[r[c]] || r[c]) : r[c])).join(";"))];
+    if (L.camposExtra.length) { filas[0] += ";" + L.camposExtra.map((c) => c.id).join(";"); registros.forEach((r, k) => { filas[k + 1] += ";" + L.camposExtra.map((c) => esc(r.extra?.[c.id])).join(";"); }); }
     const blob = new Blob(["\uFEFF" + filas.join("\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -1627,7 +1496,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
   // métricas más la condición extra (procedimiento, ayudantía, complicación…).
   const abrirLista = (titulo, condicion, esComplicaciones = false) => {
     const base = registros
-      .filter((r) => (criterioMet === "onco" ? esOncologica(r) : criterioMet === "noonco" ? !esOncologica(r) : true))
+      .filter((r) => (criterioMet === "onco" ? esOnco(r) : criterioMet === "noonco" ? !esOnco(r) : true))
       .filter((r) => cumpleRol(r, filtroRolMet))
       .filter(condicion)
       .sort((a, b) => (b.fecha || "").localeCompare(a.fecha || ""));
@@ -1646,7 +1515,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
   // Corrige el nombre del procedimiento en uno o varios registros. El grupo se
   // recalcula solo con el nombre nuevo.
   const renombrarProcedimiento = async (regs, nuevo) => {
-    if (regs.length > 1 && !(await uroConfirm(`¿Cambiar el nombre en ${regs.length} cirugías?\n\nQuedarán como «${nuevo}».`))) return false;
+    if (regs.length > 1 && !(await uroConfirm(`¿Cambiar el nombre en ${regs.length} ${T.regN}?\n\nQuedarán como «${nuevo}».`))) return false;
     const listos = new Map();
     let conflicto = 0, error = "";
     for (const r of regs) {
@@ -1679,7 +1548,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
   const abrirPatRapida = (r) => {
     setPatRapida({
       reg: r,
-      campos: camposPatologia(r.procedimiento),
+      campos: camposPatologia(r.procedimiento, L),
       datos: {
         biopsia_resultado: r.biopsia_resultado || "",
         biopsia_isup: r.biopsia_isup || "",
@@ -1798,13 +1667,13 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
   const filtrados = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
     return registros.filter((r) => {
-      if (filtroLugar !== "todos" && (filtroLugar === "box") !== esBox(r)) return false;
+      if (filtroLugar !== "todos" && (r.lugar || LUGAR_BASE) !== filtroLugar) return false;
       if (filtroCat !== "Todas" && r.categoria !== filtroCat) return false;
       if (filtroRol !== "todos" && r.rol !== filtroRol) return false;
       if (q && !`${r.procedimiento} ${r.diagnostico_pre} ${r.diagnostico_post} ${r.iniciales} ${r.hallazgos}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [registros, busqueda, filtroCat, filtroRol, filtroLugar]);
+  }, [registros, busqueda, filtroCat, filtroRol, filtroLugar, LUGAR_BASE]);
 
   // ─── Métricas ───
   const prom = (arr) => (arr.length ? Math.round((arr.reduce((s, x) => s + x, 0) / arr.length) * 10) / 10 : null);
@@ -1821,14 +1690,14 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
   const stat = (arr) => (arr.length ? { med: mediana(arr), prom: prom(arr), n: arr.length } : null);
   const met = useMemo(() => {
     // Criterio de separación (oncológicas / no oncológicas / todas)
-    const porCriterio = criterioMet === "onco" ? registros.filter(esOncologica)
-      : criterioMet === "noonco" ? registros.filter((r) => !esOncologica(r))
+    const porCriterio = criterioMet === "onco" ? registros.filter(esOnco)
+      : criterioMet === "noonco" ? registros.filter((r) => !esOnco(r))
       : registros;
     // Filtro por rol: permite mirar solo lo operado como cirujano principal, o
     // solo las ayudantías de cierto orden.
     const base = porCriterio.filter((r) => cumpleRol(r, filtroRolMet));
     const total = base.length;
-    const comoCirujano = base.filter((r) => r.rol === "cirujano").length;
+    const comoCirujano = base.filter((r) => r.rol === ROL_PRINCIPAL).length;
     const comoAyudante = base.filter((r) => ROLES_AYUDANTE.includes(r.rol)).length;
     const conComplicacion = base.filter((r) => r.complicacion).length;
     const complIntra = base.filter(esIntra).length;
@@ -1842,7 +1711,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
     // Nota: no se calcula una "duración promedio global" — mezclar cirugías
     // heterogéneas da un número que no significa nada. La duración va por procedimiento.
     const conDuracion = base.filter((r) => r.duracion_min > 0).length;
-    const onco = registros.filter(esOncologica).length; // conteo global (para el chip del criterio)
+    const onco = registros.filter(esOnco).length; // conteo global (para el chip del criterio)
 
     const porCat = {};
     const porProc = {};
@@ -1852,7 +1721,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       if (!porProc[p]) porProc[p] = { n: 0, cx: 0, ayud: 0, dur: [], sangrado: [], litiasis: [], prostata: [], compl: 0, complIntra: 0, complPost: 0, stoneFree: 0, stoneTotal: 0, durCasos: [], sangradoCasos: [], ctrlTotal: 0, ctrlFav: 0, ctrlMayor: 0 };
       const v = porProc[p];
       v.n++;
-      if (r.rol === "cirujano") v.cx++;
+      if (r.rol === ROL_PRINCIPAL) v.cx++;
       if (ROLES_AYUDANTE.includes(r.rol)) v.ayud++;
       if (r.duracion_min > 0) { v.dur.push(r.duracion_min); v.durCasos.push({ fecha: r.fecha, val: r.duracion_min }); }
       // Sangrado: un 0 es un dato válido, y un campo vacío también cuenta como 0
@@ -1874,7 +1743,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       return {
         mes,
         total: delMes.length,
-        cirujano: delMes.filter((r) => r.rol === "cirujano").length,
+        cirujano: delMes.filter((r) => r.rol === ROL_PRINCIPAL).length,
         registros: [...delMes].sort((a, b) => (b.fecha || "").localeCompare(a.fecha || "")),
       };
     });
@@ -1913,7 +1782,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
     // Procedimiento más frecuente (reemplaza a la duración promedio global)
     const masFrecuente = detalleProc.length ? detalleProc[0] : null;
     return { total, comoCirujano, comoAyudante, conComplicacion, complIntra, complPost, complMayores, mayoresIntra, mayoresPost, incidentes, conDuracion, masFrecuente, meses, topProc, cats, porRol, detalleProc, ayudantiasPorProc, onco };
-  }, [registros, criterioMet, filtroRolMet, grupoProc]);
+  }, [registros, criterioMet, filtroRolMet, grupoProc, esOnco, L]);
 
   // ─── Estilos compartidos ───
   const inp = { width: "100%", padding: "8px 10px", fontSize: "var(--fs-2)", border: "0.5px solid var(--borde)", borderRadius: 8, background: "var(--superficie)", color: "var(--texto)", boxSizing: "border-box", outline: "none" };
@@ -1923,6 +1792,17 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
   const card = { border: "0.5px solid var(--borde)", borderRadius: 12, padding: "12px 14px", background: "var(--superficie)" };
   const kpi = { ...card, flex: "1 1 130px", textAlign: "center" };
   const campo = (etiqueta, hijo) => (<div><label style={lbl}>{etiqueta}</label>{hijo}</div>);
+  // Campo propio del pack (texto, número o lista), guardado en reg.extra.
+  const inputExtra = (c) => {
+    const v = reg.extra?.[c.id] ?? "";
+    const poner = (x) => setReg((p) => ({ ...p, extra: { ...(p.extra || {}), [c.id]: x } }));
+    if (c.tipo === "opciones") return (
+      <select style={inp} value={v} onChange={(e) => poner(e.target.value)}>
+        <option value="">—</option>{c.opciones.map((o) => <option key={o}>{o}</option>)}
+      </select>
+    );
+    return <input type={c.tipo === "numero" ? "number" : "text"} style={inp} value={v} onChange={(e) => poner(e.target.value)} />;
+  };
   const rolLabel = (r) => (ROLES.find(([id]) => id === r) || [r, r])[1];
   // Chip compacto para las métricas por cirugía
   const Chip = ({ label, val, ok, sub }) => (
@@ -1947,11 +1827,11 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
     if (resumenCargando) return;
     setResumenCargando(true); setResumenError(""); setResumenIA("");
     try {
-      const criterioTxt = criterioMet === "onco" ? "solo cirugías oncológicas" : criterioMet === "noonco" ? "solo cirugías no oncológicas" : "todas las cirugías";
+      const criterioTxt = criterioMet === "onco" ? `solo ${T.regN} oncológicas` : criterioMet === "noonco" ? `solo ${T.regN} no oncológicas` : `${T.todasLas} ${T.regN}`;
       const lineas = [
-        `Casuística (${criterioTxt}). Total: ${met.total}. Como cirujano principal: ${met.comoCirujano}. Como ayudante: ${met.comoAyudante}.`,
+        `Casuística (${criterioTxt}). Total: ${met.total}. ${T.comoPrincipal}: ${met.comoCirujano}. ${T.comoAyudante}: ${met.comoAyudante}.`,
         "Por procedimiento (valores = medianas):",
-        ...met.detalleProc.map((d) => `- ${d.label}: ${d.n} cx (cirujano ${d.cx}, ayudante ${d.ayud})${d.dur ? `, duración ${d.dur.med} min (n=${d.dur.n})` : ""}${d.sangrado ? `, sangrado ${d.sangrado.med} ml` : ""}${d.litiasis ? `, litiasis ${d.litiasis.med} mm` : ""}${d.prostata ? `, próstata ${d.prostata.med} cc` : ""}${d.stoneFree ? `, stone free ${d.stoneFree.free}/${d.stoneFree.total}` : ""}${d.controlPostop ? `, control post-op favorable ${d.controlPostop.fav}/${d.controlPostop.total}` : ""}`),
+        ...met.detalleProc.map((d) => `- ${d.label}: ${d.n} ${T.abrevN} (${T.principal} ${d.cx}, ${T.ayudante} ${d.ayud})${d.dur ? `, duración ${d.dur.med} min (n=${d.dur.n})` : ""}${d.sangrado ? `, sangrado ${d.sangrado.med} ml` : ""}${d.litiasis ? `, litiasis ${d.litiasis.med} mm` : ""}${d.prostata ? `, próstata ${d.prostata.med} cc` : ""}${d.stoneFree ? `, stone free ${d.stoneFree.free}/${d.stoneFree.total}` : ""}${d.controlPostop ? `, control post-op favorable ${d.controlPostop.fav}/${d.controlPostop.total}` : ""}`),
       ].join("\n");
       const res = await fetch(import.meta.env.VITE_CHAT_FUNCTION_URL, {
         method: "POST",
@@ -1959,8 +1839,8 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
         body: JSON.stringify({
           model: "claude-sonnet-5",
           max_tokens: 300,
-          system: "Eres un urólogo cercano y de buen humor que mira la casuística de un colega residente. Escribe 2 o 3 frases como máximo, cálidas, simpáticas y motivadoras: cuánto lleva, en qué va más sólido y una sugerencia amable de qué reforzar. Nada de complicaciones ni cifras de riesgo. Máximo un emoji. Básate SOLO en los datos entregados, no inventes cifras. Sin markdown ni viñetas.",
-          messages: [{ role: "user", content: `Analiza esta casuística de logbook de urología y dame conclusiones:\n\n${lineas}` }],
+          system: L.ia.resumenSistema,
+          messages: [{ role: "user", content: `${L.ia.resumenPedido}\n\n${lineas}` }],
         }),
       });
       if (!res.ok) throw new Error(`el servidor respondió ${res.status}`);
@@ -2025,15 +1905,15 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
     if (compartirQue === "metricas") {
       const lineas = [
         `Métricas de logbook — ${currentUser.nombre}`,
-        `Total: ${met.total} · Como cirujano: ${met.comoCirujano} · Como ayudante: ${met.comoAyudante}`,
+        `Total: ${met.total} · ${T.comoPrincipalBreve}: ${met.comoCirujano} · ${T.comoAyudante}: ${met.comoAyudante}`,
         met.masFrecuente ? `Procedimiento más frecuente: ${met.masFrecuente.label} (${met.masFrecuente.n})` : "",
         "",
         "Por procedimiento:",
-        ...met.detalleProc.map(d => `• ${d.label}: ${d.n} (cirujano ${d.cx}, ayudante ${d.ayud})${d.dur ? `, mediana ${d.dur.med} min (n=${d.dur.n})` : ""}${d.stoneFree ? `, stone free ${d.stoneFree.free}/${d.stoneFree.total}` : ""}`),
+        ...met.detalleProc.map(d => `• ${d.label}: ${d.n} (${T.principal} ${d.cx}, ${T.ayudante} ${d.ayud})${d.dur ? `, mediana ${d.dur.med} min (n=${d.dur.n})` : ""}${d.stoneFree ? `, stone free ${d.stoneFree.free}/${d.stoneFree.total}` : ""}`),
       ];
       return lineas.filter(Boolean).join("\n");
     }
-    return `Registros de logbook compartidos por ${currentUser.nombre} (${registros.length} cirugías). Revisa el detalle en la app.`;
+    return `Registros de logbook compartidos por ${currentUser.nombre} (${registros.length} ${T.regN}). Revisa el detalle en la app.`;
   };
 
   const enviarCompartir = async () => {
@@ -2099,16 +1979,16 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
               {extrayendo ? (
                 <div style={{ fontSize: 14, color: "var(--texto-sec)" }}>
                   <div style={{ fontSize: 26, marginBottom: 6 }}>🔍</div>
-                  {extractProgreso ? `Leyendo cirugía ${extractProgreso.i} de ${extractProgreso.n}…` : "Leyendo el protocolo operatorio…"}
+                  {extractProgreso ? `Leyendo ${T.reg1} ${extractProgreso.i} de ${extractProgreso.n}…` : `Leyendo el ${T.protocolo}…`}
                 </div>
               ) : (
                 <>
                   <div style={{ fontSize: 30, marginBottom: 6 }}>📷</div>
-                  <div style={{ fontSize: 14, fontWeight: 600, color: "var(--texto)", marginBottom: 4 }}>Fotografía o sube los protocolos operatorios</div>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: "var(--texto)", marginBottom: 4 }}>Fotografía o sube los {T.protocolos}</div>
                   <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-ter)", marginBottom: 10 }}>La IA extrae los datos automáticamente (hasta 6 imágenes por lote).</div>
                   {/* Toggle: cada foto es una cirugía distinta, o todas son la misma */}
                   <div style={{ display: "flex", gap: 6, justifyContent: "center", marginBottom: 10, flexWrap: "wrap" }}>
-                    {[["distintas", "📸 Cada foto = una cirugía"], ["misma", "📄 Varias fotos = misma cirugía"]].map(([id, label]) => {
+                    {[["distintas", `📸 Cada foto = ${T.una} ${T.reg1}`], ["misma", `📄 Varias fotos = ${T.misma} ${T.reg1}`]].map(([id, label]) => {
                       const on = modoFotos === id;
                       return (
                         <button key={id} onClick={() => setModoFotos(id)} style={{ padding: "6px 11px", fontSize: "var(--fs-0)", fontWeight: on ? 700 : 500, borderRadius: 18, cursor: "pointer", border: on ? "none" : "0.5px solid var(--borde)", background: on ? "var(--primario)" : "var(--superficie)", color: on ? "var(--texto-inv)" : "var(--texto-sec)" }}>{label}</button>
@@ -2155,7 +2035,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
           )}
           {colaTotal > 1 && (
             <div style={{ padding: "9px 12px", fontSize: "var(--fs-2)", background: "var(--primario-bg, var(--superficie))", border: "1px solid var(--primario)", borderRadius: 8, color: "var(--primario)", fontWeight: 600 }}>
-              🗂 Cirugía {colaTotal - cola.length} de {colaTotal} · al guardar pasas a la siguiente.
+              🗂 {T.Reg1} {colaTotal - cola.length} de {colaTotal} · al guardar pasas a {T.laSiguiente}.
             </div>
           )}
 
@@ -2181,15 +2061,15 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                     set("lugar", v);
                     // Al pasar a box se propone la categoría correspondiente,
                     // sin pisarla si ya eligió una distinta a propósito.
-                    if (v === "box" && !reg.categoria) set("categoria", "Procedimiento de box");
-                  }} style={{ flex: 1, padding: "9px 6px", fontSize: "var(--fs-1)", fontWeight: 600, borderRadius: 8, cursor: "pointer", border: "0.5px solid " + ((reg.lugar || "pabellon") === v ? "var(--primario)" : "var(--borde)"), background: (reg.lugar || "pabellon") === v ? "var(--primario)" : "var(--superficie)", color: (reg.lugar || "pabellon") === v ? "var(--texto-inv)" : "var(--texto-sec)" }}>{l}</button>
+                    if (v === L.lugarBox && !reg.categoria) set("categoria", L.categoriaBox);
+                  }} style={{ flex: 1, padding: "9px 6px", fontSize: "var(--fs-1)", fontWeight: 600, borderRadius: 8, cursor: "pointer", border: "0.5px solid " + ((reg.lugar || LUGAR_BASE) === v ? "var(--primario)" : "var(--borde)"), background: (reg.lugar || LUGAR_BASE) === v ? "var(--primario)" : "var(--superficie)", color: (reg.lugar || LUGAR_BASE) === v ? "var(--texto-inv)" : "var(--texto-sec)" }}>{l}</button>
                 ))}
               </div>
             </div>
-            <div style={{ gridColumn: "1 / -1" }}>{campo("Procedimiento *", <input style={inp} value={reg.procedimiento} onChange={(e) => set("procedimiento", e.target.value)} placeholder={esBox(reg) ? "Ej: Cambio de cistostomía" : "Ej: Ureterolitectomía endoscópica láser"} />)}</div>
+            <div style={{ gridColumn: "1 / -1" }}>{campo("Procedimiento *", <input style={inp} value={reg.procedimiento} onChange={(e) => set("procedimiento", e.target.value)} placeholder={esBox(reg) ? L.textos.procBoxPlaceholder : L.textos.procPlaceholder} />)}</div>
             {esBox(reg) && (
               <div style={{ gridColumn: "1 / -1", display: "flex", flexWrap: "wrap", gap: 5, marginTop: -4 }}>
-                {PROCEDIMIENTOS_BOX.map((pb) => (
+                {L.procedimientosBox.map((pb) => (
                   <button key={pb} type="button" onClick={() => { set("procedimiento", pb); if (!reg.intervencion) set("intervencion", pb); }} style={{ padding: "5px 10px", fontSize: "var(--fs-0)", background: reg.procedimiento === pb ? "var(--primario)" : "var(--superficie)", color: reg.procedimiento === pb ? "var(--texto-inv)" : "var(--primario)", border: "0.5px solid var(--borde)", borderRadius: 10, cursor: "pointer" }}>{pb}</button>
                 ))}
               </div>
@@ -2198,10 +2078,10 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
             {campo("Categoría", (
               <select style={inp} value={reg.categoria} onChange={(e) => set("categoria", e.target.value)}>
                 <option value="">—</option>
-                {CATEGORIAS_LOGBOOK.map((c) => <option key={c} value={c}>{c}</option>)}
+                {L.categorias.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
             ))}
-            {campo("Lateralidad", (
+            {L.formulario.lateralidad && campo("Lateralidad", (
               <select style={inp} value={reg.lateralidad} onChange={(e) => set("lateralidad", e.target.value)}>
                 <option value="">—</option><option>Derecha</option><option>Izquierda</option><option>Bilateral</option><option>No aplica</option>
               </select>
@@ -2211,35 +2091,35 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                 {ROLES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
               </select>
             ))}
-            {campo("Cirujano", <input style={inp} value={reg.cirujano} onChange={(e) => set("cirujano", e.target.value)} />)}
-            {campo("Ayudante(s)", <input style={inp} value={reg.ayudantes} onChange={(e) => set("ayudantes", e.target.value)} />)}
-            {campo("Anestesia", <input style={inp} value={reg.anestesia} onChange={(e) => set("anestesia", e.target.value)} placeholder="General / Raquídea…" />)}
-            {campo("Hora inicio", <input type="time" style={inp} value={reg.hora_inicio} onChange={(e) => set("hora_inicio", e.target.value)} />)}
-            {campo("Hora término", <input type="time" style={inp} value={reg.hora_termino} onChange={(e) => set("hora_termino", e.target.value)} />)}
-            {campo("Duración (min)", <input type="number" style={inp} value={reg.duracion_min} onChange={(e) => set("duracion_min", e.target.value)} />)}
-            {campo("Sangrado (ml)", <input type="number" min={0} style={inp} value={reg.sangrado_ml} onChange={(e) => set("sangrado_ml", e.target.value)} placeholder="0 si no sangró" />)}
-            {campo("Tamaño litiasis (mm)", <input type="number" step="0.1" style={inp} value={reg.tamano_litiasis_mm} onChange={(e) => set("tamano_litiasis_mm", e.target.value)} placeholder="Ej: 12" />)}
-            {campo("Tamaño próstata (cc)", <input type="number" step="0.1" style={inp} value={reg.tamano_prostata_cc} onChange={(e) => set("tamano_prostata_cc", e.target.value)} placeholder="Ej: 55" />)}
-            <div style={{ gridColumn: "1 / -1" }}>{campo("Diagnóstico preoperatorio", <input style={inp} value={reg.diagnostico_pre} onChange={(e) => set("diagnostico_pre", e.target.value)} />)}</div>
-            <div style={{ gridColumn: "1 / -1" }}>{campo("Diagnóstico postoperatorio", <input style={inp} value={reg.diagnostico_post} onChange={(e) => set("diagnostico_post", e.target.value)} />)}</div>
+            {campo(T.Principal, <input style={inp} value={reg.cirujano} onChange={(e) => set("cirujano", e.target.value)} />)}
+            {campo(T.ayudantes, <input style={inp} value={reg.ayudantes} onChange={(e) => set("ayudantes", e.target.value)} />)}
+            {L.formulario.anestesia && campo("Anestesia", <input style={inp} value={reg.anestesia} onChange={(e) => set("anestesia", e.target.value)} placeholder="General / Raquídea…" />)}
+            {L.formulario.horas && campo("Hora inicio", <input type="time" style={inp} value={reg.hora_inicio} onChange={(e) => set("hora_inicio", e.target.value)} />)}
+            {L.formulario.horas && campo("Hora término", <input type="time" style={inp} value={reg.hora_termino} onChange={(e) => set("hora_termino", e.target.value)} />)}
+            {L.formulario.horas && campo("Duración (min)", <input type="number" style={inp} value={reg.duracion_min} onChange={(e) => set("duracion_min", e.target.value)} />)}
+            {L.formulario.sangrado && campo("Sangrado (ml)", <input type="number" min={0} style={inp} value={reg.sangrado_ml} onChange={(e) => set("sangrado_ml", e.target.value)} placeholder="0 si no sangró" />)}
+            {L.campos.litiasis && campo("Tamaño litiasis (mm)", <input type="number" step="0.1" style={inp} value={reg.tamano_litiasis_mm} onChange={(e) => set("tamano_litiasis_mm", e.target.value)} placeholder="Ej: 12" />)}
+            {L.campos.prostata && campo("Tamaño próstata (cc)", <input type="number" step="0.1" style={inp} value={reg.tamano_prostata_cc} onChange={(e) => set("tamano_prostata_cc", e.target.value)} placeholder="Ej: 55" />)}
+            <div style={{ gridColumn: "1 / -1" }}>{campo(T.dxPre, <input style={inp} value={reg.diagnostico_pre} onChange={(e) => set("diagnostico_pre", e.target.value)} />)}</div>
+            <div style={{ gridColumn: "1 / -1" }}>{campo(T.dxPost, <input style={inp} value={reg.diagnostico_post} onChange={(e) => set("diagnostico_post", e.target.value)} />)}</div>
             <div style={{ gridColumn: "1 / -1" }}>{campo("Hallazgos", <textarea rows={2} style={{ ...inp, resize: "vertical" }} value={reg.hallazgos} onChange={(e) => set("hallazgos", e.target.value)} />)}</div>
             <div style={{ gridColumn: "1 / -1" }}>{campo("Técnica (resumen)", <textarea rows={2} style={{ ...inp, resize: "vertical" }} value={reg.tecnica} onChange={(e) => set("tecnica", e.target.value)} />)}</div>
 
             {/* Complemento posterior: biopsia / control imagenológico (colapsable) */}
             <div style={{ gridColumn: "1 / -1", marginTop: 2 }}>
               <button type="button" onClick={() => setComplementoOpen(o => !o)} style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 12px", fontSize: "var(--fs-1)", fontWeight: 600, borderRadius: 8, cursor: "pointer", border: "0.5px solid var(--borde)", background: "var(--fondo-suave)", color: "var(--primario)" }}>
-                🔬 Complementar después (biopsia / control) {complementoOpen ? "▴" : "▾"}
+                {T.complementar} {complementoOpen ? "▴" : "▾"}
               </button>
               {complementoOpen && (
                 <div style={{ marginTop: 8, padding: "10px 12px", border: "0.5px solid var(--borde)", borderRadius: 10, background: "var(--superficie)", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
-                  <div style={{ gridColumn: "1 / -1", fontSize: "var(--fs-0)", color: "var(--texto-ter)", lineHeight: 1.4 }}>Puedes dejar esto vacío ahora y editarlo cuando llegue la biopsia o el control con imagen (p.ej. para saber si quedó <i>stone free</i>).</div>
-                  {campo("Resultado de biopsia", <input style={inp} value={reg.biopsia_resultado} onChange={(e) => set("biopsia_resultado", e.target.value)} placeholder="Ej: Adenocarcinoma acinar" />)}
-                  {campo("ISUP (si aplica)", (
+                  <div style={{ gridColumn: "1 / -1", fontSize: "var(--fs-0)", color: "var(--texto-ter)", lineHeight: 1.4 }}>{T.complementoAyuda}{L.textos.complementoEjemplo ? <> (p.ej. para saber si quedó <i>{L.textos.complementoEjemplo}</i>)</> : null}.</div>
+                  {L.formulario.patologia && campo("Resultado de biopsia", <input style={inp} value={reg.biopsia_resultado} onChange={(e) => set("biopsia_resultado", e.target.value)} placeholder={L.textos.biopsiaPlaceholder} />)}
+                  {L.campos.isup && campo("ISUP (si aplica)", (
                     <select style={inp} value={reg.biopsia_isup} onChange={(e) => set("biopsia_isup", e.target.value)}>
                       <option value="">—</option>{["1", "2", "3", "4", "5"].map((g) => <option key={g} value={g}>ISUP {g}</option>)}
                     </select>
                   ))}
-                  {campo("Control con imagen (stone free)", (
+                  {L.campos.stoneFree && campo("Control con imagen (stone free)", (
                     <select style={inp} value={reg.control_stone_free} onChange={(e) => set("control_stone_free", e.target.value)}>
                       <option value="">—</option>
                       <option value="stone_free">✓ Stone free</option>
@@ -2247,10 +2127,10 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                       <option value="pendiente">Pendiente de control</option>
                     </select>
                   ))}
-                  <div style={{ gridColumn: "1 / -1" }}>{campo("Detalle del control imagenológico", <input style={inp} value={reg.control_imagen_detalle} onChange={(e) => set("control_imagen_detalle", e.target.value)} placeholder="Ej: UroTAC a las 6 semanas, sin litiasis residual" />)}</div>
+                  {L.formulario.controlImagen && <div style={{ gridColumn: "1 / -1" }}>{campo("Detalle del control imagenológico", <input style={inp} value={reg.control_imagen_detalle} onChange={(e) => set("control_imagen_detalle", e.target.value)} placeholder={L.textos.controlImagenPlaceholder} />)}</div>}
 
                   {/* Control post-operatorio: cómo llegó el paciente + Clavien-Dindo */}
-                  <div style={{ gridColumn: "1 / -1", fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--texto)", marginTop: 4, paddingTop: 8, borderTop: "0.5px solid var(--borde)" }}>🩺 Control post-operatorio</div>
+                  <div style={{ gridColumn: "1 / -1", fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--texto)", marginTop: 4, paddingTop: 8, borderTop: "0.5px solid var(--borde)" }}>🩺 {T.control}</div>
                   {campo("Fecha del control", <input type="date" style={inp} value={reg.control_fecha} onChange={(e) => set("control_fecha", e.target.value)} />)}
                   {campo("Resultado del control (Clavien-Dindo)", (
                     <select style={inp} value={reg.control_resultado} onChange={(e) => set("control_resultado", e.target.value)}>
@@ -2258,7 +2138,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                       {OPCIONES_CONTROL_POSTOP.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                     </select>
                   ))}
-                  <div style={{ gridColumn: "1 / -1" }}>{campo("¿Cómo anduvo el paciente en el control?", <textarea rows={2} style={{ ...inp, resize: "vertical" }} value={reg.control_evolucion} onChange={(e) => set("control_evolucion", e.target.value)} placeholder="Ej: asintomático, herida sana, buen chorro miccional, sin fiebre; retiro de sonda sin incidentes" />)}</div>
+                  <div style={{ gridColumn: "1 / -1" }}>{campo("¿Cómo anduvo el paciente en el control?", <textarea rows={2} style={{ ...inp, resize: "vertical" }} value={reg.control_evolucion} onChange={(e) => set("control_evolucion", e.target.value)} placeholder={L.textos.controlEvolucionPlaceholder} />)}</div>
                 </div>
               )}
             </div>
@@ -2289,7 +2169,8 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                 </div>
               )}
             </div>
-            <div style={{ gridColumn: "1 / -1" }}>{campo("Observaciones (JJ, sonda, drenajes, biopsias…)", <textarea rows={2} style={{ ...inp, resize: "vertical" }} value={reg.observaciones} onChange={(e) => set("observaciones", e.target.value)} />)}</div>
+            {L.camposExtra.map((c) => <Fragment key={c.id}>{campo(c.etiqueta, inputExtra(c))}</Fragment>)}
+            <div style={{ gridColumn: "1 / -1" }}>{campo(L.textos.observacionesEtiqueta, <textarea rows={2} style={{ ...inp, resize: "vertical" }} value={reg.observaciones} onChange={(e) => set("observaciones", e.target.value)} />)}</div>
           </div>
 
           <div style={{ display: "flex", gap: 8 }}>
@@ -2337,13 +2218,11 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <input style={{ ...inp, flex: "2 1 180px" }} placeholder="🔎 Buscar procedimiento, diagnóstico…" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
             <select style={{ ...inp, flex: "1 1 120px" }} value={filtroLugar} onChange={(e) => setFiltroLugar(e.target.value)}>
-              <option value="todos">Pabellón y box</option>
-              <option value="pabellon">Solo pabellón</option>
-              <option value="box">Solo box</option>
+              {L.filtroLugares.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
             <select style={{ ...inp, flex: "1 1 130px" }} value={filtroCat} onChange={(e) => setFiltroCat(e.target.value)}>
               <option>Todas</option>
-              {CATEGORIAS_LOGBOOK.map((c) => <option key={c}>{c}</option>)}
+              {L.categorias.map((c) => <option key={c}>{c}</option>)}
             </select>
             <select style={{ ...inp, flex: "1 1 130px" }} value={filtroRol} onChange={(e) => setFiltroRol(e.target.value)}>
               <option value="todos">Todos los roles</option>
@@ -2386,7 +2265,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                   </div>
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4, flexShrink: 0 }}>
-                  <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 8px", borderRadius: 20, background: r.rol === "cirujano" ? "var(--exito-bg)" : "var(--fondo-suave)", color: r.rol === "cirujano" ? "var(--exito)" : "var(--texto-sec)", border: "0.5px solid var(--borde)" }}>
+                  <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 8px", borderRadius: 20, background: r.rol === ROL_PRINCIPAL ? "var(--exito-bg)" : "var(--fondo-suave)", color: r.rol === ROL_PRINCIPAL ? "var(--exito)" : "var(--texto-sec)", border: "0.5px solid var(--borde)" }}>
                     {rolLabel(r.rol)}
                   </span>
                   {r.complicacion && (
@@ -2394,9 +2273,9 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                       ⚠ {etiquetaEvento(r)}{esMayor(r) ? " · mayor" : ""}
                     </span>
                   )}
-                  {esBox(r) && (
+                  {(r.lugar || LUGAR_BASE) !== LUGAR_BASE && (
                     <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 8px", borderRadius: 20, background: "var(--fondo-suave)", color: "var(--texto-sec)", border: "0.5px solid var(--borde)" }}>
-                      🏥 Box
+                      {etiquetaCortaLugar(r)}
                     </span>
                   )}
                   {esIncidente(r) && (
@@ -2415,7 +2294,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                   {r.categoria && <div><b>Categoría:</b> {r.categoria}</div>}
                   {r.diagnostico_pre && <div><b>Dg. preop:</b> {r.diagnostico_pre}</div>}
                   {r.diagnostico_post && <div><b>Dg. postop:</b> {r.diagnostico_post}</div>}
-                  {(r.cirujano || r.ayudantes) && <div><b>Equipo:</b> {r.cirujano}{r.ayudantes ? ` · Ayudantes: ${r.ayudantes}` : ""}</div>}
+                  {(r.cirujano || r.ayudantes) && <div><b>Equipo:</b> {r.cirujano}{r.ayudantes ? ` · ${T.Ayudantes}: ${r.ayudantes}` : ""}</div>}
                   {r.anestesia && <div><b>Anestesia:</b> {r.anestesia}</div>}
                   {(r.hora_inicio || r.sangrado_ml != null) && <div>{r.hora_inicio && <><b>Horario:</b> {(r.hora_inicio || "").slice(0, 5)}–{(r.hora_termino || "").slice(0, 5)}  </>}{r.sangrado_ml != null && <><b>Sangrado:</b> {r.sangrado_ml} ml</>}</div>}
                   {(r.tamano_litiasis_mm != null || r.tamano_prostata_cc != null) && <div>{r.tamano_litiasis_mm != null && <><b>Litiasis:</b> {r.tamano_litiasis_mm} mm  </>}{r.tamano_prostata_cc != null && <><b>Próstata:</b> {r.tamano_prostata_cc} cc</>}</div>}
@@ -2423,17 +2302,18 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                   {(r.biopsia_peso_g != null || r.biopsia_extension || r.biopsia_margenes) && (
                     <div><b>Pieza:</b> {[r.biopsia_peso_g != null ? `${r.biopsia_peso_g} g` : "", r.biopsia_extension, r.biopsia_margenes ? `márgenes ${r.biopsia_margenes.toLowerCase()}` : ""].filter(Boolean).join(" · ")}</div>
                   )}
-                  {r.rtuv_musculo && <div><b>Músculo en la muestra:</b> {(MUSCULO_MUESTRA.find(([v]) => v === r.rtuv_musculo) || [, r.rtuv_musculo])[1]}</div>}
+                  {r.rtuv_musculo && <div><b>Músculo en la muestra:</b> {(L.musculoMuestra.find(([v]) => v === r.rtuv_musculo) || [, r.rtuv_musculo])[1]}</div>}
                   {r.control_stone_free && <div><b>Control:</b> {r.control_stone_free === "stone_free" ? "✓ Stone free" : r.control_stone_free === "fragmento_residual" ? "Fragmento residual" : "Pendiente"}{r.control_imagen_detalle ? ` — ${r.control_imagen_detalle}` : ""}</div>}
                   {(r.control_resultado || r.control_evolucion) && <div><b>Control post-op{r.control_fecha ? ` (${r.control_fecha})` : ""}:</b> {LABEL_CONTROL_POSTOP[r.control_resultado] || ""}{r.control_evolucion ? `${r.control_resultado ? " — " : ""}${r.control_evolucion}` : ""}</div>}
                   {r.hallazgos && <div><b>Hallazgos:</b> {r.hallazgos}</div>}
                   {r.tecnica && <div><b>Técnica:</b> {r.tecnica}</div>}
                   {r.detalles_complicacion && <div style={{ color: esIncidente(r) ? "var(--texto-sec)" : "var(--peligro)" }}><b>{esIncidente(r) ? "Incidente" : `Complicación (${etiquetaEvento(r)})`}:</b> {r.detalles_complicacion}</div>}
                   {r.observaciones && <div><b>Obs:</b> {r.observaciones}</div>}
+                  {L.camposExtra.filter((c) => r.extra?.[c.id] != null && r.extra[c.id] !== "").map((c) => <div key={c.id}><b>{c.etiqueta}:</b> {String(r.extra[c.id])}</div>)}
                   <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
                     {r.foto_path && <button onClick={() => verFoto(r.foto_path)} style={{ ...btnSec, padding: "6px 12px", fontSize: "var(--fs-1)" }}>🖼 Ver protocolo</button>}
                     <button onClick={() => empezarEdicion(r)} style={{ ...btnSec, padding: "6px 12px", fontSize: "var(--fs-1)" }}>✏️ Editar</button>
-                    <button onClick={() => abrirPatRapida(r)} style={{ ...btnSec, padding: "6px 12px", fontSize: "var(--fs-1)", color: "var(--primario)", fontWeight: 700 }}>➕ Biopsia / control</button>
+                    <button onClick={() => abrirPatRapida(r)} style={{ ...btnSec, padding: "6px 12px", fontSize: "var(--fs-1)", color: "var(--primario)", fontWeight: 700 }}>{T.botonComplementar}</button>
                     <button onClick={() => abrirComplRapida(r)} style={{ ...btnSec, padding: "6px 12px", fontSize: "var(--fs-1)" }}>⚠️ Complicación</button>
                     <button onClick={() => eliminar(r)} style={{ ...btnSec, padding: "6px 12px", fontSize: "var(--fs-1)", color: "var(--peligro)" }}>🗑 Eliminar</button>
                   </div>
@@ -2447,8 +2327,8 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       {/* ============ VISTA: MÉTRICAS ============ */}
       {vista === "metricas" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {/* Criterio de separación de la casuística */}
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+          {/* Criterio de separación de la casuística (solo si el pack distingue oncológicas) */}
+          {L.regexOncologica && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             {[["todas", "Todas"], ["onco", "Oncológicas"], ["noonco", "No oncológicas"]].map(([id, label]) => {
               const on = criterioMet === id;
               return (
@@ -2457,7 +2337,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                 </button>
               );
             })}
-          </div>
+          </div>}
 
           <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", flexWrap: "wrap" }}>
             <button onClick={() => setAgruparOpen(true)} style={{ padding: "5px 11px", fontSize: "var(--fs-0)", fontWeight: 600, borderRadius: 20, cursor: "pointer", border: "0.5px solid var(--borde)", background: "var(--superficie)", color: "var(--primario)" }}>
@@ -2477,15 +2357,15 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <div onClick={() => { setFiltroRolMet("todos"); setProcAbierto(null); }} style={{ ...kpi, cursor: "pointer", border: filtroRolMet === "todos" ? "1.5px solid var(--primario)" : "0.5px solid var(--borde)" }}>
               <div style={{ fontSize: 24, fontWeight: 700, color: "var(--primario)" }}>{met.total}</div>
-              <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)" }}>Cirugías registradas</div>
+              <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)" }}>{T.RegN} {T.registradas}</div>
             </div>
-            <div onClick={() => { setFiltroRolMet(filtroRolMet === "cirujano" ? "todos" : "cirujano"); setProcAbierto(null); }} style={{ ...kpi, cursor: "pointer", border: filtroRolMet === "cirujano" ? "1.5px solid var(--exito)" : "0.5px solid var(--borde)" }}>
+            <div onClick={() => { setFiltroRolMet(filtroRolMet === ROL_PRINCIPAL ? "todos" : ROL_PRINCIPAL); setProcAbierto(null); }} style={{ ...kpi, cursor: "pointer", border: filtroRolMet === ROL_PRINCIPAL ? "1.5px solid var(--exito)" : "0.5px solid var(--borde)" }}>
               <div style={{ fontSize: 24, fontWeight: 700, color: "var(--exito)" }}>{met.comoCirujano}</div>
-              <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)" }}>Como cirujano principal{met.total > 0 ? ` (${Math.round((met.comoCirujano / met.total) * 100)}%)` : ""}</div>
+              <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)" }}>{T.comoPrincipal}{met.total > 0 ? ` (${Math.round((met.comoCirujano / met.total) * 100)}%)` : ""}</div>
             </div>
             <div onClick={() => { setFiltroRolMet(ES_FILTRO_AYUDANTE.includes(filtroRolMet) ? "todos" : "ayudante"); setProcAbierto(null); }} style={{ ...kpi, cursor: "pointer", border: ES_FILTRO_AYUDANTE.includes(filtroRolMet) ? "1.5px solid var(--primario)" : "0.5px solid var(--borde)" }}>
               <div style={{ fontSize: 24, fontWeight: 700, color: "var(--primario)" }}>{met.comoAyudante}</div>
-              <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)" }}>Como ayudante{met.total > 0 ? ` (${Math.round((met.comoAyudante / met.total) * 100)}%)` : ""} · toca para desglosar</div>
+              <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)" }}>{T.comoAyudante}{met.total > 0 ? ` (${Math.round((met.comoAyudante / met.total) * 100)}%)` : ""} · toca para desglosar</div>
             </div>
             <div style={{ ...kpi, minWidth: 180 }}>
               <div style={{ fontSize: "var(--fs-3)", fontWeight: 700, color: "var(--primario)", lineHeight: 1.25 }}>{met.masFrecuente ? met.masFrecuente.label : "—"}</div>
@@ -2495,8 +2375,8 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
 
           {ES_FILTRO_AYUDANTE.includes(filtroRolMet) && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {["primer_ayudante", "segundo_ayudante", "tercer_ayudante", "cuarto_ayudante"].map((rid) => {
-                const n = registros.filter((r) => (criterioMet === "onco" ? esOncologica(r) : criterioMet === "noonco" ? !esOncologica(r) : true) && r.rol === rid).length;
+              {ROLES_AYUDANTE.map((rid) => {
+                const n = registros.filter((r) => (criterioMet === "onco" ? esOnco(r) : criterioMet === "noonco" ? !esOnco(r) : true) && r.rol === rid).length;
                 const on = filtroRolMet === rid;
                 const label = (ROLES.find(([id]) => id === rid) || [, rid])[1];
                 return (
@@ -2530,8 +2410,8 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
               {complDesglose && (
                 <div style={{ marginTop: 12, paddingTop: 12, borderTop: "0.5px solid var(--borde)", display: "flex", flexDirection: "column", gap: 8 }}>
                   {[
-                    { k: "intra", n: met.mayoresIntra, tot: met.complIntra, label: "Intraoperatorias", sub: "Ocurridas en pabellón", color: "var(--peligro)", cond: (r) => esMayor(r) && esIntra(r), condTot: esIntra },
-                    { k: "post", n: met.mayoresPost, tot: met.complPost, label: "Post-operatorias", sub: "Ocurridas después de la cirugía", color: "var(--alerta)", cond: (r) => esMayor(r) && esPost(r), condTot: esPost },
+                    { k: "intra", n: met.mayoresIntra, tot: met.complIntra, label: MOM.intraoperatoria.plural, sub: MOM.intraoperatoria.donde, color: "var(--peligro)", cond: (r) => esMayor(r) && esIntra(r), condTot: esIntra },
+                    { k: "post", n: met.mayoresPost, tot: met.complPost, label: MOM.postoperatoria.plural, sub: MOM.postoperatoria.donde, color: "var(--alerta)", cond: (r) => esMayor(r) && esPost(r), condTot: esPost },
                   ].map((f) => (
                     <div key={f.k} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 11px", background: "var(--fondo-suave)", border: "0.5px solid var(--borde)", borderRadius: 9 }}>
                       <div style={{ fontSize: 20, fontWeight: 700, color: f.color, minWidth: 28, textAlign: "center" }}>{f.n}</div>
@@ -2563,37 +2443,37 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
             <div style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 8 }}>
               <div style={{ flex: 1, fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)" }}>
                 Volumen mensual (últimos 12 meses)
-                <span style={{ fontSize: "var(--fs-0)", fontWeight: 400, color: "var(--texto-ter)", marginLeft: 8 }}>■ como cirujano · <span style={{ opacity: 0.4 }}>■</span> total</span>
+                <span style={{ fontSize: "var(--fs-0)", fontWeight: 400, color: "var(--texto-ter)", marginLeft: 8 }}>■ {T.comoPrincipalCorto} · <span style={{ opacity: 0.4 }}>■</span> total</span>
               </div>
               <button onClick={() => setGraficoOpen(true)} title="Ampliar gráfico" style={{ flexShrink: 0, background: "var(--fondo-suave)", border: "0.5px solid var(--borde)", borderRadius: 8, color: "var(--primario)", cursor: "pointer", fontSize: "var(--fs-1)", fontWeight: 700, padding: "5px 10px" }}>⤢ Ampliar</button>
             </div>
             <BarrasMensuales datos={met.meses} onMes={(m) => { setGraficoOpen(true); setMesAbierto(m); }} />
-            <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginTop: 6, textAlign: "center" }}>Toca un mes para ver sus cirugías</div>
+            <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginTop: 6, textAlign: "center" }}>Toca un mes para ver sus {T.regN}</div>
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
             <div style={card}>
               <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginBottom: 10 }}>Procedimientos más frecuentes <span style={{fontSize:"var(--fs-0)",fontWeight:400,color:"var(--texto-ter)"}}>· toca para abrir</span></div>
-              <BarrasHorizontales items={met.topProc} onItem={(it) => abrirLista(it.label, (r) => grupoProc(r.procedimiento) === it.label)} />
+              <BarrasHorizontales verTitulo={`Ver ${T.estas} ${T.regN}`} items={met.topProc} onItem={(it) => abrirLista(it.label, (r) => grupoProc(r.procedimiento) === it.label)} />
             </div>
             <div style={card}>
-              <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginBottom: 10 }}>Ayudantías por procedimiento <span style={{fontSize:"var(--fs-0)",fontWeight:400,color:"var(--texto-ter)"}}>· toca para abrir</span></div>
-              <BarrasHorizontales items={met.ayudantiasPorProc} color="var(--alerta)" onItem={(it) => abrirLista(`Ayudantías · ${it.label}`, (r) => grupoProc(r.procedimiento) === it.label && ROLES_AYUDANTE.includes(r.rol))} />
+              <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginBottom: 10 }}>{T.ayudantias} por procedimiento <span style={{fontSize:"var(--fs-0)",fontWeight:400,color:"var(--texto-ter)"}}>· toca para abrir</span></div>
+              <BarrasHorizontales verTitulo={`Ver ${T.estas} ${T.regN}`} items={met.ayudantiasPorProc} color="var(--alerta)" onItem={(it) => abrirLista(`${T.ayudantias} · ${it.label}`, (r) => grupoProc(r.procedimiento) === it.label && ROLES_AYUDANTE.includes(r.rol))} />
             </div>
             <div style={card}>
               <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginBottom: 10 }}>Por categoría <span style={{fontSize:"var(--fs-0)",fontWeight:400,color:"var(--texto-ter)"}}>· toca para abrir</span></div>
-              <BarrasHorizontales items={met.cats} color="var(--exito)" onItem={(it) => abrirLista(`Categoría · ${it.label}`, (r) => (r.categoria || "Sin categoría") === it.label)} />
+              <BarrasHorizontales verTitulo={`Ver ${T.estas} ${T.regN}`} items={met.cats} color="var(--exito)" onItem={(it) => abrirLista(`Categoría · ${it.label}`, (r) => (r.categoria || "Sin categoría") === it.label)} />
             </div>
             <div style={card}>
               <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginBottom: 10 }}>Por rol asumido <span style={{fontSize:"var(--fs-0)",fontWeight:400,color:"var(--texto-ter)"}}>· toca para abrir</span></div>
-              <BarrasHorizontales items={met.porRol} color="var(--primario)" onItem={(it) => { const rid = (ROLES.find(([, l]) => l === it.label) || [])[0]; if (rid) abrirLista(`Rol · ${it.label}`, (r) => r.rol === rid); }} />
+              <BarrasHorizontales verTitulo={`Ver ${T.estas} ${T.regN}`} items={met.porRol} color="var(--primario)" onItem={(it) => { const rid = (ROLES.find(([, l]) => l === it.label) || [])[0]; if (rid) abrirLista(`Rol · ${it.label}`, (r) => r.rol === rid); }} />
             </div>
           </div>
 
           {/* Métricas por cirugía: colapsadas; cada procedimiento se despliega y muestra su gráfico */}
           <div style={card}>
             <button onClick={() => setMetPorCxOpen((o) => !o)} style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", background: "none", border: "none", padding: 0, cursor: "pointer" }}>
-              <span style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)" }}>Métricas por cirugía {met.detalleProc.length > 0 ? `(${met.detalleProc.length})` : ""}</span>
+              <span style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)" }}>Métricas por {T.reg1} {met.detalleProc.length > 0 ? `(${met.detalleProc.length})` : ""}</span>
               <span style={{ fontSize: 14, color: "var(--primario)" }}>{metPorCxOpen ? "▴" : "▾"}</span>
             </button>
             {metPorCxOpen && (
@@ -2611,10 +2491,10 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                         </button>
                         {abierto && (
                           <div style={{ padding: "0 12px 12px" }}>
-                            <button onClick={() => abrirLista(d.label, (r) => grupoProc(r.procedimiento) === d.label)} style={{ marginBottom: 10, padding: "7px 12px", fontSize: "var(--fs-1)", fontWeight: 700, background: "var(--primario)", color: "var(--texto-inv)", border: "none", borderRadius: 8, cursor: "pointer" }}>📋 Ver las {d.n} cirugías</button>
+                            <button onClick={() => abrirLista(d.label, (r) => grupoProc(r.procedimiento) === d.label)} style={{ marginBottom: 10, padding: "7px 12px", fontSize: "var(--fs-1)", fontWeight: 700, background: "var(--primario)", color: "var(--texto-inv)", border: "none", borderRadius: 8, cursor: "pointer" }}>📋 Ver {T.las} {d.n} {T.regN}</button>
                             <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
-                              <Chip label="Cirujano" val={d.cx} />
-                              {d.ayud > 0 && <Chip label="Ayudante" val={d.ayud} />}
+                              <Chip label={T.Principal} val={d.cx} />
+                              {d.ayud > 0 && <Chip label={T.Ayudante} val={d.ayud} />}
                               {d.dur && <Chip label="Duración" val={`${d.dur.med} min`} sub={`n=${d.dur.n}`} />}
                               {d.sangrado && <Chip label="Sangrado" val={`${d.sangrado.med} ml`} sub={`n=${d.sangrado.n}`} />}
                               {d.litiasis && <Chip label="Litiasis" val={`${d.litiasis.med} mm`} sub={`n=${d.litiasis.n}`} />}
@@ -2627,11 +2507,11 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                             </div>
                             {d.durCasos.length > 0 ? (
                               <div>
-                                <div style={{ fontSize: "var(--fs-0)", fontWeight: 600, color: "var(--texto-sec)", marginBottom: 2 }}>Tiempo operatorio por cirugía (orden cronológico)</div>
+                                <div style={{ fontSize: "var(--fs-0)", fontWeight: 600, color: "var(--texto-sec)", marginBottom: 2 }}>{T.graficoTiempo}</div>
                                 <Dispersion puntos={d.durCasos} unidad="min" mediana={d.dur ? d.dur.med : null} />
                               </div>
                             ) : (
-                              <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)" }}>Sin tiempos operatorios registrados para graficar.</div>
+                              <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)" }}>{T.sinTiempos}</div>
                             )}
                           </div>
                         )}
@@ -2687,7 +2567,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                 <button onClick={() => setListaAbierta(null)} style={{ background: "none", border: "none", fontSize: 20, color: "var(--texto-ter)", cursor: "pointer", lineHeight: 1 }}>✕</button>
               </div>
               <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: 6 }}>
-                {regs.length === 0 && <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-ter)", textAlign: "center", padding: 14 }}>Sin cirugías con el filtro actual.</div>}
+                {regs.length === 0 && <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-ter)", textAlign: "center", padding: 14 }}>Sin {T.regN} con el filtro actual.</div>}
                 {regs.map((r) => (
                   <div key={r.id} style={{ background: "var(--superficie)", border: "0.5px solid var(--borde)", borderRadius: 9, padding: "9px 11px" }}>
                     <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
@@ -2734,11 +2614,12 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
               <button onClick={() => setPatRapida(null)} style={{ background: "none", border: "none", fontSize: 20, color: "var(--texto-ter)", cursor: "pointer", lineHeight: 1 }}>✕</button>
             </div>
 
+            {L.formulario.patologia && <>
             <div style={{ marginTop: 14, fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--primario)" }}>🔬 Anatomía patológica</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10, marginTop: 8 }}>
               <div style={{ gridColumn: "1 / -1" }}>
                 <label style={lbl}>Resultado</label>
-                <input style={inp} value={patRapida.datos.biopsia_resultado} onChange={(e) => setPat("biopsia_resultado", e.target.value)} placeholder="Ej: Adenocarcinoma acinar" />
+                <input style={inp} value={patRapida.datos.biopsia_resultado} onChange={(e) => setPat("biopsia_resultado", e.target.value)} placeholder={L.textos.biopsiaPlaceholder} />
               </div>
               {patRapida.campos.isup && (
                 <div>
@@ -2774,14 +2655,15 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                 <div style={{ gridColumn: "1 / -1" }}>
                   <label style={lbl}>¿Hay músculo detrusor en la muestra?</label>
                   <select style={inp} value={patRapida.datos.rtuv_musculo} onChange={(e) => setPat("rtuv_musculo", e.target.value)}>
-                    <option value="">—</option>{MUSCULO_MUESTRA.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    <option value="">—</option>{L.musculoMuestra.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                   </select>
-                  <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginTop: 4 }}>Sin músculo en la pieza el T no es evaluable y suele indicarse re-RTU.</div>
+                  <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginTop: 4 }}>{L.textos.notaMusculo}</div>
                 </div>
               )}
             </div>
+            </>}
 
-            <div style={{ marginTop: 16, paddingTop: 12, borderTop: "0.5px solid var(--borde)", fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--primario)" }}>🩺 Control post-operatorio</div>
+            <div style={{ marginTop: 16, paddingTop: 12, borderTop: "0.5px solid var(--borde)", fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--primario)" }}>🩺 {T.control}</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10, marginTop: 8 }}>
               <div>
                 <label style={lbl}>Fecha del control</label>
@@ -2795,7 +2677,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
               </div>
               <div style={{ gridColumn: "1 / -1" }}>
                 <label style={lbl}>Evolución</label>
-                <textarea rows={2} style={{ ...inp, resize: "vertical" }} value={patRapida.datos.control_evolucion} onChange={(e) => setPat("control_evolucion", e.target.value)} placeholder="Ej: asintomático, retiro de JJ a las 3 semanas" />
+                <textarea rows={2} style={{ ...inp, resize: "vertical" }} value={patRapida.datos.control_evolucion} onChange={(e) => setPat("control_evolucion", e.target.value)} placeholder={L.textos.evolucionRapidaPlaceholder} />
               </div>
             </div>
 
@@ -2839,7 +2721,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
             {complRapida.valor !== "ninguno" && (
               <div style={{ marginTop: 12 }}>
                 <label style={lbl}>Detalle</label>
-                <textarea rows={3} style={{ ...inp, resize: "vertical" }} value={complRapida.detalle} onChange={(e) => setComplRapida((c) => ({ ...c, detalle: e.target.value }))} placeholder="Ej: perforación vesical pequeña, se dejó Foley 5 días" />
+                <textarea rows={3} style={{ ...inp, resize: "vertical" }} value={complRapida.detalle} onChange={(e) => setComplRapida((c) => ({ ...c, detalle: e.target.value }))} placeholder={L.textos.complicacionPlaceholder} />
               </div>
             )}
 
@@ -2862,25 +2744,25 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
 
             <BarrasMensuales datos={met.meses} alto={260} onMes={(m) => setMesAbierto((prev) => (prev === m ? null : m))} resaltado={mesAbierto} />
             <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", textAlign: "center", margin: "6px 0 12px" }}>
-              ■ como cirujano · <span style={{ opacity: 0.4 }}>■</span> total — toca un mes para ver el detalle
+              ■ {T.comoPrincipalCorto} · <span style={{ opacity: 0.4 }}>■</span> total — toca un mes para ver el detalle
             </div>
 
             {(() => {
               const m = met.meses.find((x) => x.mes === mesAbierto);
               if (!m) return (
                 <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-ter)", textAlign: "center", padding: "14px 8px" }}>
-                  Selecciona un mes en el gráfico para ver las cirugías de ese período.
+                  Selecciona un mes en el gráfico para ver {T.las} {T.regN} de ese período.
                 </div>
               );
               if (m.registros.length === 0) return (
                 <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-ter)", textAlign: "center", padding: "14px 8px" }}>
-                  No hay cirugías registradas en {mesLabel(m.mes)}.
+                  No hay {T.regN} {T.registradas} en {mesLabel(m.mes)}.
                 </div>
               );
               return (
                 <div>
                   <div style={{ fontSize: "var(--fs-2)", fontWeight: 700, color: "var(--texto)", marginBottom: 6 }}>
-                    {mesLabel(m.mes)} — {m.total} cirugía{m.total === 1 ? "" : "s"} ({m.cirujano} como cirujano)
+                    {mesLabel(m.mes)} — {m.total} {m.total === 1 ? T.reg1 : T.regN} ({m.cirujano} {T.comoPrincipalCorto})
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     {m.registros.map((r) => (
@@ -2912,7 +2794,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
         const desde = certDesde || fechas[0] || "";
         const hasta = certHasta || hoyLocal();
         const enRango = registros.filter((r) => r.fecha && r.fecha >= (desde || "0000") && r.fecha <= (hasta || "9999"));
-        const nCx = enRango.filter((r) => r.rol === "cirujano").length;
+        const nCx = enRango.filter((r) => r.rol === ROL_PRINCIPAL).length;
         const nAy = enRango.filter((r) => ROLES_AYUDANTE.includes(r.rol)).length;
         return (
           <div onClick={() => setCertOpen(false)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
@@ -2937,7 +2819,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
               </div>
 
               <div style={{ fontSize: "var(--fs-1)", color: "var(--texto)", background: "var(--fondo-suave)", borderRadius: 8, padding: "9px 12px", marginBottom: 12 }}>
-                En este rango: <b>{enRango.length}</b> cirugía{enRango.length === 1 ? "" : "s"} — {nCx} como cirujano, {nAy} como ayudante.
+                En este rango: <b>{enRango.length}</b> {enRango.length === 1 ? T.reg1 : T.regN} — {nCx} {T.comoPrincipalCorto}, {nAy} {T.comoAyudanteCorto}.
               </div>
 
               <button onClick={generarCertificado} disabled={certGenerando || enRango.length === 0} style={{ width: "100%", padding: 12, fontSize: "var(--fs-2)", fontWeight: 700, background: enRango.length === 0 ? "var(--borde)" : "var(--primario)", color: "var(--texto-inv)", border: "none", borderRadius: 9, cursor: certGenerando || enRango.length === 0 ? "default" : "pointer", opacity: certGenerando ? 0.6 : 1 }}>
@@ -2951,7 +2833,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       {/* ─── Modal: agrupar, mover y corregir procedimientos ─── */}
       {agruparOpen && (
         <AgruparModal
-          registros={registros} grupoProc={grupoProc} agrup={agrup}
+          registros={registros} grupoProc={grupoProc} agrup={agrup} familias={L.familias} roles={ROLES} T={T}
           onReagrupar={reagrupar} onMover={moverProcedimiento} onRenombrar={renombrarProcedimiento}
           onQuitarAlias={(k) => { const alias = { ...agrup.alias }; delete alias[k]; guardarAgrup(alias, agrup.movidos); }}
           onQuitarMovido={(k) => { const movidos = { ...agrup.movidos }; delete movidos[k]; guardarAgrup(agrup.alias, movidos); }}
@@ -2969,7 +2851,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
               <button onClick={() => setDuplicadosOpen(false)} style={{ background: "none", border: "none", fontSize: 20, color: "var(--texto-ter)", cursor: "pointer", lineHeight: 1 }}>✕</button>
             </div>
             <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginBottom: 12, lineHeight: 1.5 }}>
-              Registros que comparten fecha, tipo de cirugía y paciente. Puede ser un duplicado real (por ejemplo, la misma cirugía cargada por foto y recibida del logbook de un compañero) o dos procedimientos distintos el mismo día. Revisa y elimina solo lo que corresponda.
+              Registros que comparten fecha, tipo de {T.reg1} y paciente. Puede ser un duplicado real (por ejemplo, {T.laMisma} {T.reg1} cargada por foto y recibida del logbook de un compañero) o dos procedimientos distintos el mismo día. Revisa y elimina solo lo que corresponda.
             </div>
 
             {gruposDuplicados.length === 0 && (
@@ -2992,7 +2874,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                           <div style={{ fontSize: "var(--fs-1)", fontWeight: 600, color: "var(--texto)" }}>{r.procedimiento || "—"}</div>
                           <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)" }}>
                             {(ROLES.find(([id]) => id === r.rol) || [, r.rol])[1]}
-                            {r.cirujano ? ` · Cx: ${r.cirujano}` : ""}
+                            {r.cirujano ? ` · ${T.principalAbrev}: ${r.cirujano}` : ""}
                             {r.duracion_min > 0 ? ` · ${r.duracion_min} min` : ""}
                             {r.foto_path ? " · 🖼 con protocolo" : ""}
                             {r.extraido_ia ? " · leído por IA" : ""}
