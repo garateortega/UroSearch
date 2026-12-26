@@ -39,6 +39,7 @@ import { guardarSnapshot, leerSnapshot } from "./offlineCache";
 import { Ico } from "./iconos";
 import { encolar, procesarCola, pendientesCount } from "./offlineQueue";
 import { MARCA, svgLogoCamvebra } from "./marca";   // Camvebra · paso 1: nombre, logo y colores según el sitio
+import { fijarUsuarioActivo, esp } from "./packs";   // Camvebra · paso 2: especialidad del usuario
 
 // ============================================================
 // NOTIFICACIONES (nivel 1: dentro de la app)
@@ -195,6 +196,17 @@ Al responder:
 3. Estructura con claridad: opciones, indicaciones, contraindicaciones.
 4. Para fármacos, incluye dosis habituales si están en la base.
 5. Para mapas conceptuales: responde SOLO con JSON: {"tipo":"mapa","titulo":"...","nodo_central":"...","ramas":[{"rama":"...","subnodos":["...","..."]}]}`;
+// Prompt de sistema según la especialidad activa: el de urología tal cual, o
+// con otra persona y sin la lista de áreas de urología. El nombre de la base
+// sigue a la marca del sitio.
+function promptSistema() {
+  const e = esp();
+  const base = SYSTEM_PROMPT.replace(/UroSearch/g, MARCA.nombre);
+  if (e.esUrologia) return base;
+  return base
+    .replace("Eres un médico urólogo con amplia experiencia clínica y quirúrgica. Hablas y razonas como un especialista en urología", `Eres un ${e.especialista} con amplia experiencia clínica. Hablas y razonas como un especialista`)
+    .replace(/\nÁreas de dominio:[^\n]*\n/, "\n");
+}
 
 // ─── Parser robusto de arrays JSON generados por IA ───
 // Las respuestas largas pueden venir truncadas por el límite de tokens
@@ -688,7 +700,7 @@ function clavesVocabulario() {
   return Object.keys(SIGLAS_URO).map((s) => s.toUpperCase()).join(",");
 }
 function pistaVocabulario() {
-  return `Dictado clínico de urología en español de Chile. Siglas frecuentes: ${clavesVocabulario().replace(/,/g, ", ")}. Escribe las siglas en mayúsculas y los números como cifras.`;
+  return `Dictado clínico${esp().de} en español de Chile. Siglas frecuentes: ${clavesVocabulario().replace(/,/g, ", ")}. Escribe las siglas en mayúsculas y los números como cifras.`;
 }
 
 // Hook de dictado reutilizable. `onTexto(textoCrudo)` recibe la transcripción;
@@ -831,7 +843,7 @@ async function transcribirAudio(blob, extension) {
 // Ordena un dictado en párrafos con encabezado, sin repartirlo en campos.
 // Se usa donde hay un solo cuadro de texto (evolución libre, anamnesis).
 async function ordenarDictadoEnParrafos(texto) {
-  const instrucciones = `Ordena este dictado clínico de urología en párrafos con encabezado.
+  const instrucciones = `Ordena este dictado clínico${esp().de} en párrafos con encabezado.
 
 Usa solo los encabezados que correspondan, de esta lista y en este orden:
 ANAMNESIS, EXAMEN FÍSICO, EXÁMENES, EVOLUCIÓN, PLAN.
@@ -839,7 +851,7 @@ ANAMNESIS, EXAMEN FÍSICO, EXÁMENES, EVOLUCIÓN, PLAN.
 Reglas estrictas:
 - Usa EXCLUSIVAMENTE lo dictado. No completes, no infieras, no agregues hallazgos habituales.
 - Copia las cifras EXACTAMENTE como fueron dictadas. Si un número o una dosis suena ambiguo, escríbelo tal cual y agrega " (?)" justo después.
-- Corrige solo errores evidentes de transcripción de términos urológicos.
+- Corrige solo errores evidentes de transcripción de términos ${esp().esUrologia ? "urológicos" : "médicos"}.
 - Omite por completo los encabezados sin contenido.
 - En PLAN, una indicación por línea precedida de "• ".
 - Responde SOLO con el texto final, sin markdown, sin comentarios.
@@ -867,7 +879,7 @@ Dictado:
 // Reparte el dictado en los campos del SOAP. Devuelve null si la IA no entrega
 // JSON usable, para caer al texto crudo en vez de perder lo dictado.
 async function estructurarDictadoSOAP(texto) {
-  const instrucciones = `Reordena este dictado clínico de urología en los campos de una evolución SOAP.
+  const instrucciones = `Reordena este dictado clínico${esp().de} en los campos de una evolución SOAP.
 Responde SOLO con JSON válido, sin markdown ni backticks.
 
 {
@@ -897,7 +909,7 @@ QUÉ VA EN CADA CAMPO (S-O-A-P clásico):
 REGLAS ESTRICTAS:
 - Usa EXCLUSIVAMENTE lo dictado. No completes, no infieras, no agregues hallazgos habituales.
 - Copia las cifras EXACTAMENTE como fueron dictadas. Si un número o una dosis suena ambiguo, escríbelo tal cual y agrega " (?)" justo después.
-- Corrige solo errores evidentes de transcripción de términos urológicos.
+- Corrige solo errores evidentes de transcripción de términos ${esp().esUrologia ? "urológicos" : "médicos"}.
 - Si un campo no tiene contenido en el dictado, usa null. NO repartas la misma frase en dos campos.
 - Si algo no encaja claramente, ponlo en "subjetivo" antes que descartarlo.
 
@@ -931,7 +943,7 @@ Dictado:
 // ─── Extracción de datos de ingreso de un paciente desde foto(s) (visión IA) ───
 // Reutiliza la misma edge function del chat. Devuelve un objeto con los campos.
 async function extraerIngresoPaciente(imagenesBase64) {
-  const instrucciones = `Analiza la(s) foto(s) de esta ficha/hoja de ingreso hospitalario de urología y extrae los datos en JSON.
+  const instrucciones = `Analiza la(s) foto(s) de esta ficha/hoja de ingreso hospitalario${esp().de} y extrae los datos en JSON.
 Responde SOLO con un objeto JSON válido, sin markdown, sin backticks, sin texto adicional.
 Si un dato no aparece, usa null. NO inventes datos.
 
@@ -965,7 +977,7 @@ IMPORTANTE: transcribe los datos tal cual aparecen en el documento; no inventes 
     body: JSON.stringify({
       model: "claude-sonnet-5",
       max_tokens: 1800,
-      system: "Eres un extractor de datos clínicos de hojas de ingreso de urología. Respondes exclusivamente con JSON válido. No almacenes, registres ni retengas los datos personales de los pacientes que aparezcan en las imágenes.",
+      system: `Eres un extractor de datos clínicos de hojas de ingreso${esp().de}. Respondes exclusivamente con JSON válido. No almacenes, registres ni retengas los datos personales de los pacientes que aparezcan en las imágenes.`,
       messages: [{ role: "user", content }],
     }),
   });
@@ -1018,7 +1030,7 @@ async function extraerTablaCirugias(imagenesBase64, textoPlanilla, fechaReferenc
   const hoy = hoyLocalISO();
   const ref = fechaReferencia || hoy;
   const fuente = textoPlanilla ? "esta planilla Excel convertida a texto (una fila por línea, celdas separadas por \" | \")" : "la(s) foto(s) de esta tabla";
-  const instrucciones = `Analiza ${fuente} de programación quirúrgica de urología y extrae TODAS las cirugías en JSON.
+  const instrucciones = `Analiza ${fuente} de programación quirúrgica${esp().de} y extrae TODAS las cirugías en JSON.
 Responde SOLO con un objeto JSON válido, sin markdown, sin backticks, sin texto adicional. Omite las claves cuyo valor sería null (JSON compacto).
 NO inventes datos. Fecha de hoy: ${hoy}. En la app el usuario está mirando la semana/mes que parte el ${ref}: si la tabla indica solo el día ("LUNES 06", "Mié 8") sin mes ni año, usa el mes y año de esa fecha de referencia, salvo que el título de la tabla diga otro mes o año.
 
@@ -1042,7 +1054,7 @@ Una entrada por cada fila/cirugía. Si son muchas (más de 60), prioriza incluir
     headers: { "Content-Type": "application/json", "Authorization": `Bearer ${await tokenFuncionIA()}` },
     body: JSON.stringify({
       model: "claude-sonnet-5", max_tokens: 8000,
-      system: "Eres un extractor de tablas quirúrgicas de urología. Respondes exclusivamente con JSON válido y compacto. No almacenes, registres ni retengas los datos personales de los pacientes que aparezcan en las imágenes o planillas.",
+      system: `Eres un extractor de tablas quirúrgicas${esp().de}. Respondes exclusivamente con JSON válido y compacto. No almacenes, registres ni retengas los datos personales de los pacientes que aparezcan en las imágenes o planillas.`,
       messages: [{ role: "user", content }],
     }),
   });
@@ -2569,7 +2581,8 @@ async function pedirRespuestaIA({ model, maxTokens, system, messages, token, onD
 async function pedirRespuestaUros({ modo, messages, contexto, token, onDelta, onMeta }) {
   const url = import.meta.env.VITE_CHAT_FUNCTION_URL;
   const headers = { "Content-Type": "application/json", "Authorization": `Bearer ${token}` };
-  const body = JSON.stringify({ v: 2, modo, messages, contexto: contexto || null, stream: true, version: VERSION });
+  // especialidad, esUrologia y marca: para que la función del chat elija cómo responder (paso 5).
+  const body = JSON.stringify({ v: 2, modo, messages, contexto: contexto || null, stream: true, version: VERSION, especialidad: esp().Nombre || null, esUrologia: esp().esUrologia, marca: MARCA.nombre });
   const mensajeErrorApi = (data, res) =>
     data?.error?.message || (typeof data?.error === "string" ? data.error : null) || data?.message || (res ? `${res.status} ${res.statusText}` : "error de la API");
 
@@ -2913,7 +2926,7 @@ const RX_TEMPLATES = {
     titulo: "INDICACIONES MÉDICAS", verbo: "Indicaciones:",
     items: [
       "Reposo relativo", "Régimen liviano según tolerancia", "Abundante ingesta de líquidos (> 2 litros/día)",
-      "Aseo genital prolijo", "Control en policlínico de Urología", "Retiro de sonda Foley según indicación",
+      "Aseo genital prolijo", `Control en policlínico${esp().Nombre ? " de " + esp().Nombre : ""}`, "Retiro de sonda Foley según indicación",
       "Retiro de catéter doble J (JJ) por cistoscopía", "Curaciones planas según indicación",
       "Mantener catéter permeable y bolsa bajo nivel vesical",
       "Consultar en Urgencias si: fiebre > 38,5 °C, hematuria con coágulos, retención urinaria o dolor no controlado",
@@ -2971,7 +2984,7 @@ const CERT_TIPOS = [
   { id: "atencion", nombre: "Atención médica", titulo: "CERTIFICADO DE ATENCIÓN MÉDICA", dx: true,
     campos: [{ k: "fecha", l: "Fecha de atención", t: "date", def: "hoy" }, { k: "desde", l: "Hora de llegada", t: "time" }, { k: "hasta", l: "Hora de término", t: "time" }, CAMPO_DESTINO],
     texto: (d) => { const g = _gen(d.sexo); return [
-      `Certifico que ${_certPersona(d)}, fue ${g("atendido", "atendida", "atendido/a")} en consulta de Urología${_certCentro(d)} el día ${fechaLarga(d.fecha)}${d.desde && d.hasta ? `, entre las ${d.desde} y las ${d.hasta} horas` : d.desde ? `, a las ${d.desde} horas` : ""}${_certDx(d)}.`,
+      `Certifico que ${_certPersona(d)}, fue ${g("atendido", "atendida", "atendido/a")} en consulta${esp().Nombre ? " de " + esp().Nombre : ""}${_certCentro(d)} el día ${fechaLarga(d.fecha)}${d.desde && d.hasta ? `, entre las ${d.desde} y las ${d.hasta} horas` : d.desde ? `, a las ${d.desde} horas` : ""}${_certDx(d)}.`,
       _certCierre(d)]; } },
   { id: "hospitalizacion", nombre: "Hospitalización", titulo: "CERTIFICADO DE HOSPITALIZACIÓN", dx: true,
     campos: [{ k: "ingreso", l: "Fecha de ingreso", t: "date", def: "hoy" }, { k: "alta", l: "Fecha de alta (vacío = sigue hospitalizado)", t: "date" }, CAMPO_DESTINO],
@@ -2990,7 +3003,7 @@ const CERT_TIPOS = [
     nota: "No reemplaza la licencia médica: no justifica ausencia laboral ni genera subsidio.",
     campos: [{ k: "desde", l: "Desde", t: "date", def: "hoy" }, { k: "hasta", l: "Hasta", t: "date" }, { k: "peso", l: "No levantar más de (kg)", ph: "5" }, CAMPO_DESTINO],
     texto: (d) => [
-      `Certifico que ${_certPersona(d)}, se encuentra en control por Urología${_certCentro(d)}${_certDx(d)}.`,
+      `Certifico que ${_certPersona(d)}, se encuentra en control${esp().Nombre ? " por " + esp().Nombre : ""}${_certCentro(d)}${_certDx(d)}.`,
       `Por indicación médica debe evitar el ejercicio y los esfuerzos físicos${_sinPunto(d.peso) ? `, y no levantar más de ${_sinPunto(d.peso)} kg` : ""}, desde el ${fechaLarga(d.desde)}${d.hasta ? ` hasta el ${fechaLarga(d.hasta)}` : " y hasta nuevo control"}.`,
       _certCierre(d)] },
   { id: "dispositivo", nombre: "Portador de sonda o catéter", titulo: "CERTIFICADO DE PORTADOR DE DISPOSITIVO UROLÓGICO",
@@ -3006,7 +3019,7 @@ const CERT_TIPOS = [
       `Certifico que ${_certPersona(d)}, requiere transportar consigo los siguientes insumos médicos de uso personal: ${_sinPunto(d.insumos) || "______________________________"}${_sinPunto(d.motivo) ? `, para ${_sinPunto(d.motivo)}` : ""}.`,
       `Estos insumos son necesarios para su salud y debe llevarlos en el equipaje de mano.`,
       _certCierre(d),
-      d.ingles ? `To whom it may concern: the patient named above must carry personal medical supplies for urological care in carry-on luggage. These supplies are medically necessary during travel.` : ""]; } },
+      d.ingles ? `To whom it may concern: the patient named above must carry personal medical supplies for ${esp().esUrologia ? "urological" : "medical"} care in carry-on luggage. These supplies are medically necessary during travel.` : ""]; } },
   { id: "acompanante", nombre: "Acompañante", titulo: "CERTIFICADO DE ACOMPAÑANTE",
     campos: [{ k: "acomp", l: "Nombre del acompañante", ancho: true }, { k: "acompRut", l: "RUT del acompañante" }, { k: "parentesco", l: "Parentesco", ph: "Ej: hija" }, { k: "fecha", l: "Fecha", t: "date", def: "hoy" }, { k: "desde", l: "Desde las", t: "time" }, { k: "hasta", l: "Hasta las", t: "time" }, CAMPO_DESTINO],
     texto: (d) => [
@@ -3015,14 +3028,14 @@ const CERT_TIPOS = [
   { id: "escolar", nombre: "Escolar", titulo: "CERTIFICADO MÉDICO ESCOLAR", dx: true,
     campos: [{ k: "bano", l: "Acceso libre al baño y al agua", t: "check", def: true }, { k: "efisica", l: "Eximir de educación física", t: "check" }, { k: "hasta", l: "Hasta", t: "date" }, { ...CAMPO_DESTINO, ph: "Ej: Escuela México, Valdivia" }],
     texto: (d) => { const hasta = d.hasta ? ` hasta el ${fechaLarga(d.hasta)}` : " hasta nuevo control"; return [
-      `Certifico que ${_certPersona(d)}, se encuentra en control por Urología${_certCentro(d)}${_certDx(d)}.`,
+      `Certifico que ${_certPersona(d)}, se encuentra en control${esp().Nombre ? " por " + esp().Nombre : ""}${_certCentro(d)}${_certDx(d)}.`,
       d.bano ? `Por indicación médica debe tener acceso libre al baño y a tomar agua durante la jornada escolar, incluso en horas de clases y sin necesidad de autorización previa,${hasta}.` : "",
       d.efisica ? `Debe ser eximido/a de las clases de educación física y de actividades con riesgo de golpes${hasta}.`.replace("eximido/a", _gen(d.sexo)("eximido", "eximida", "eximido/a")) : "",
       _sinPunto(d.destino) ? `Se extiende el presente certificado para ser presentado en ${_sinPunto(d.destino)}.` : `Se extiende el presente certificado para ser presentado en su establecimiento educacional.`]; } },
   { id: "reintegro", nombre: "Reintegro a actividades", titulo: "CERTIFICADO MÉDICO", dx: true,
     campos: [{ k: "fecha", l: "Puede retomar desde", t: "date", def: "hoy" }, { k: "actividad", l: "Actividades", ph: "Ej: laborales habituales, deportivas" }, { k: "restr", l: "Restricciones (opcional)", ph: "Ej: no levantar más de 10 kg por un mes", ancho: true }, CAMPO_DESTINO],
     texto: (d) => { const g = _gen(d.sexo); return [
-      `Certifico que ${_certPersona(d)}, fue ${g("evaluado", "evaluada", "evaluado/a")} por Urología${_certCentro(d)}${_certDx(d)}, y desde el punto de vista urológico puede retomar sus actividades ${_sinPunto(d.actividad) || "habituales"} a contar del ${fechaLarga(d.fecha)}${_sinPunto(d.restr) ? `, con la siguiente restricción: ${_sinPunto(d.restr)}` : ", sin restricciones"}.`,
+      `Certifico que ${_certPersona(d)}, fue ${g("evaluado", "evaluada", "evaluado/a")}${esp().Nombre ? " por " + esp().Nombre : ""}${_certCentro(d)}${_certDx(d)}, y desde el punto de vista ${esp().esUrologia ? "urológico" : "médico"} puede retomar sus actividades ${_sinPunto(d.actividad) || "habituales"} a contar del ${fechaLarga(d.fecha)}${_sinPunto(d.restr) ? `, con la siguiente restricción: ${_sinPunto(d.restr)}` : ", sin restricciones"}.`,
       _certCierre(d)]; } },
 ];
 // Datos que se pueden insertar en un tipo propio.
@@ -3082,7 +3095,7 @@ async function generarCertificadoPDF({ titulo, parrafos, perfil, currentUser, co
   doc.setDrawColor(60, 60, 60); doc.setLineWidth(0.3); doc.line(cx - 38, y, cx + 38, y); y += 5;
   doc.setFont("times", "bold"); doc.setFontSize(11); doc.text(nombreDr, cx, y, { align: "center" }); y += 4.8;
   doc.setFont("times", "normal"); doc.setFontSize(10);
-  doc.text(rolEfectivo(currentUser) === "residente" ? "Médico Cirujano · Residente de Urología" : "Médico Cirujano · Urología", cx, y, { align: "center" }); y += 4.6;
+  doc.text(rolEfectivo(currentUser) === "residente" ? `Médico Cirujano · Residente${esp().Nombre ? " de " + esp().Nombre : ""}` : `Médico Cirujano${esp().Nombre ? " · " + esp().Nombre : ""}`, cx, y, { align: "center" }); y += 4.6;
   const ids = [perfil?.rut ? `RUT ${perfil.rut}` : "", perfil?.rcm ? `RCM ${perfil.rcm}` : ""].filter(Boolean).join("   ");
   if (ids) { doc.text(ids, cx, y, { align: "center" }); y += 4.6; }
   doc.setFontSize(9); doc.setTextColor(90, 90, 90); doc.text("Firma y timbre", cx, y, { align: "center" });
@@ -4309,7 +4322,9 @@ const SALUDOS_UROS = [
 ];
 function saludoAleatorio(nombre) {
   const primer = (nombre || "").split(" ")[0] || "";
-  const base = SALUDOS_UROS[Math.floor(Math.random() * SALUDOS_UROS.length)];
+  // Fuera de urología se omiten los saludos que nombran la especialidad.
+  const saludos = esp().esUrologia ? SALUDOS_UROS : SALUDOS_UROS.filter((t) => !/urolog/i.test(t));
+  const base = saludos[Math.floor(Math.random() * saludos.length)];
   return base.replace("{n}", primer).replace(" .", ".").replace("  ", " ");
 }
 
@@ -4915,7 +4930,8 @@ function elegirPreguntas(n = 3, evitar = []) {
   const out = [];
   const serv = azar(PREGUNTAS_SERVICIO);
   if (serv) out.push(serv);
-  const copia = PREGUNTAS_UROS.filter(p => !evitar.includes(p) && !out.includes(p));
+  // Las preguntas clínicas de ejemplo son de urología; en otras especialidades, solo de servicio.
+  const copia = (esp().esUrologia ? PREGUNTAS_UROS : PREGUNTAS_SERVICIO).filter(p => !evitar.includes(p) && !out.includes(p));
   while (out.length < n && copia.length) out.push(copia.splice(Math.floor(Math.random() * copia.length), 1)[0]);
   // Mezclar el orden para que la de servicio no salga siempre primera
   return out.sort(() => Math.random() - 0.5);
@@ -7672,14 +7688,14 @@ function PreguntasPanel({ currentUser, isAdmin }) {
         if (!texto.trim()) throw new Error("El documento no tiene texto guardado.");
       }
 
-      const instrucciones = `A partir del siguiente material de urología, redacta ${genCantidad} preguntas de alternativas para evaluar a residentes.
+      const instrucciones = `A partir del siguiente material${esp().de}, redacta ${genCantidad} preguntas de alternativas para evaluar a residentes.
 
 REGLAS OBLIGATORIAS:
 - Cada pregunta tiene EXACTAMENTE 4 alternativas.
 - La alternativa correcta NO debe ser sistemáticamente la más larga: iguala la extensión de las 4 opciones (± pocas palabras) y varía la posición de la correcta.
 - Los distractores deben ser plausibles y del mismo tipo semántico que la correcta (nada de opciones absurdas ni "todas las anteriores").
 - La explicación ("feedback") debe fundamentarse SOLO en el material entregado, citando el dato o la frase del texto que la sustenta. Si el material no alcanza para fundamentar una pregunta, no la incluyas.
-- "categoria": el tema urológico específico (ej: "Litiasis", "NMIBC", "HBP", "Trauma", "Andrología").
+- "categoria": el tema ${esp().esUrologia ? "urológico" : "clínico"} específico (ej: "Litiasis", "NMIBC", "HBP", "Trauma", "Andrología").
 - "dificultad": ${genDificultad === "mixta" ? 'reparte entre "facil", "media" y "dificil"' : `todas "${genDificultad}"`}.
   · facil = recuerdo directo de un dato explícito · media = aplicación clínica · dificil = razonamiento, matices o comparación entre opciones.
 
@@ -7708,7 +7724,7 @@ ${texto}`;
           body: JSON.stringify({
             model: "claude-sonnet-5",
             max_tokens: 8000,
-            system: "Eres un docente de urología que redacta preguntas de alternativas rigurosas para residentes. Respondes exclusivamente con JSON válido.",
+            system: `Eres un docente${esp().de} que redacta preguntas de alternativas rigurosas para residentes. Respondes exclusivamente con JSON válido.`,
             messages: [{ role: "user", content: instrucciones.replace(`redacta ${genCantidad} preguntas`, `redacta ${pedir} preguntas`) + evitar }],
           }),
         });
@@ -8399,7 +8415,7 @@ function ConocimientoPanel({ conocimiento, setConocimiento, isAdmin }) {
           {CATEGORIAS_KB.map(c=><option key={c}>{c}</option>)}
         </select>
         <label style={labelStyle}>Libro / Fuente (opcional)</label>
-        <input value={nuevoForm.fuente||""} onChange={e=>setNuevoForm({...nuevoForm,fuente:e.target.value})} placeholder="Ej: Campbell-Walsh Urology — para agrupar capítulos" style={inputStyle}/>
+        <input value={nuevoForm.fuente||""} onChange={e=>setNuevoForm({...nuevoForm,fuente:e.target.value})} placeholder={`Ej: ${esp().esUrologia ? "Campbell-Walsh Urology" : "libro de referencia"} — para agrupar capítulos`} style={inputStyle}/>
         <label style={labelStyle}>Contenido del documento</label>
         <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",marginBottom:6}}>Sube un archivo (PDF, Word .docx, .txt, .md, máx 10 MB) o pega el texto</div>
         <input ref={fileRef} type="file" accept=".txt,.md,.pdf,.docx" onChange={handleFile} style={{display:"none"}}/>
@@ -8815,9 +8831,9 @@ function ConocimientoHub({ conocimiento, setConocimiento, isAdmin, currentUser, 
   <div style={{padding:"16px",flex:1,overflowY:"auto"}}>
     {/* MAPAS PRECARGADOS */}
     <div style={{marginBottom:16}}>
-      <div style={{fontSize:"var(--fs-2)",fontWeight:500,color:"var(--texto-sec)",marginBottom:10}}>Mapas precargados</div>
+      {esp().esUrologia && <div style={{fontSize:"var(--fs-2)",fontWeight:500,color:"var(--texto-sec)",marginBottom:10}}>Mapas precargados</div>}
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:8}}>
-        {TOPICS.map(t => (
+        {(esp().esUrologia ? TOPICS : []).map(t => (
           <div key={t.id}>
             <button onClick={() => setTopicOpen(topicOpen===t.id ? null : t.id)} style={{width:"100%",padding:"8px 10px",fontSize:"var(--fs-1)",fontWeight:500,textAlign:"left",background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:8,color:"var(--texto)",cursor:"pointer",borderBottomLeftRadius:topicOpen===t.id ? 0 : 8,borderBottomRightRadius:topicOpen===t.id ? 0 : 8}}>{t.label} {topicOpen===t.id ? "▲" : "▼"}</button>
             {topicOpen===t.id && (
@@ -9303,7 +9319,7 @@ function ImagenesChatPanel({ imagenesChat, setImagenesChat, currentUser }) {
             role: "user",
             content: [
               { type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } },
-              { type: "text", text: 'Esta es una lámina de urología para el catálogo de un asistente clínico. Responde SOLO un JSON válido, sin texto adicional ni backticks, con esta forma exacta: {"titulo":"...","descripcion":"cuándo mostrarla (una frase que empiece con \'al\' o \'para\')","keywords":["...","..."]}. En español, títulos concisos, 4-8 keywords en minúsculas.' },
+              { type: "text", text: 'Esta es una lámina' + esp().de + ' para el catálogo de un asistente clínico. Responde SOLO un JSON válido, sin texto adicional ni backticks, con esta forma exacta: {"titulo":"...","descripcion":"cuándo mostrarla (una frase que empiece con \'al\' o \'para\')","keywords":["...","..."]}. En español, títulos concisos, 4-8 keywords en minúsculas.' },
             ],
           }],
         }),
@@ -9675,7 +9691,7 @@ function EquiposPanel({ equipos, setEquipos, invitacionesPendientes, setInvitaci
         <button onClick={()=>{setVista("lista");setError("");}} style={{background:"none",border:"none",color:"var(--texto-sec)",fontSize:"var(--fs-2)",cursor:"pointer",marginBottom:12,padding:0}}>← Volver</button>
         <div style={{fontSize:16,fontWeight:600,color:"var(--texto)",marginBottom:14}}>Crear nuevo equipo</div>
         <label style={labelStyle}>Nombre del equipo</label>
-        <input value={nuevoNombre} onChange={e=>setNuevoNombre(e.target.value)} placeholder="Ej: Equipo Urología HBV" style={inputStyle} disabled={loading}/>
+        <input value={nuevoNombre} onChange={e=>setNuevoNombre(e.target.value)} placeholder={`Ej: Equipo ${esp().Nombre || "Medicina Interna"} HBV`} style={inputStyle} disabled={loading}/>
         <label style={labelStyle}>Descripción (opcional)</label>
         <textarea value={nuevoDescripcion} onChange={e=>setNuevoDescripcion(e.target.value)} placeholder="Para qué se usará este equipo" rows={3} style={{...inputStyle,resize:"none"}} disabled={loading}/>
         {error && <div style={{fontSize:"var(--fs-1)",color:"var(--peligro)",background:"var(--peligro-bg)",padding:"8px 10px",borderRadius:6,marginBottom:8}}>{error}</div>}
@@ -10286,7 +10302,7 @@ function PendientesPanel({ pendientes, setPendientes, currentUser, contexto, equ
 }
 
 function ConfiguracionServiciosModal({ onConfigurar, currentUser }) {
-  const [seleccionados, setSeleccionados] = useState(["Urología", "1er piso"]);
+  const [seleccionados, setSeleccionados] = useState([esp().Nombre || "Medicina", "1er piso"]);
   const [personalizado, setPersonalizado] = useState("");
   const [todos, setTodos] = useState(SERVICIOS_SUGERIDOS);
 
@@ -10813,7 +10829,7 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
       edad: cirugia.edad || (ingresoLink?.datos?.edad ? parseInt(ingresoLink.datos.edad) : null),
       sexo: ingresoLink?.datos?.sexo || "M", // editable después en la ficha
       cama: "",
-      servicio: "Urología",
+      servicio: esp().Nombre || "Medicina",
       ficha_clinica: fichaRescate ? String(fichaRescate).slice(0, 30) : null,
       rut: rutRescate ? formatearRut(rutRescate) : null,
       diagnostico: operado ? `Post-operado: ${procedimiento}` : (ingresoLink?.datos?.hipotesis || `Ingresa para ${procedimiento}`),
@@ -10833,7 +10849,7 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
     if (setPacientes) setPacientes(prev => [rp.paciente, ...prev]);
     // El ingreso queda ligado al paciente y desaparece de la lista de Ingresos (para ahorrar espacio).
     if (ingresoLink) { try { await supabase.from("ingresos").update({ paciente_id: rp.paciente.id }).eq("id", ingresoLink.id); } catch {} }
-    uroToast(`✓ ${cirugia.iniciales} quedó hospitalizado${ingresoLink ? " con su historia de ingreso" : ""}, en Servicio → Pacientes → Urología. Falta asignarle cama y encargado.`);
+    uroToast(`✓ ${cirugia.iniciales} quedó hospitalizado${ingresoLink ? " con su historia de ingreso" : ""}, en Servicio → Pacientes → ${esp().Nombre || "Medicina"}. Falta asignarle cama y encargado.`);
   };
 
   const asignarPrimerAyudante = async (cirugia, nombre) => {
@@ -12131,7 +12147,7 @@ function IngresoModal({ currentUser, contexto, onCreado, onClose, ingresoExisten
       edad: f.edad ? parseInt(f.edad) : null,
       sexo: f.sexo || null,
       cama: "",
-      servicio: "Urología",
+      servicio: esp().Nombre || "Medicina",
       // La columna es obligatoria: con la hipótesis en blanco la base rechazaba
       // el registro y el paciente no quedaba hospitalizado.
       diagnostico: f.hipotesis.trim() || (f.plan.trim() ? `Ingresa para ${f.plan.trim()}` : "Por definir"),
@@ -12478,7 +12494,7 @@ function IngresoModal({ currentUser, contexto, onCreado, onClose, ingresoExisten
       style={{ position: "fixed", inset: 0, background: "var(--fondo)", zIndex: 70, display: "flex", justifyContent: "center" }}>
       <div onClick={e => e.stopPropagation()} style={{ background: "var(--fondo)", width: "100%", maxWidth: 860, height: "100dvh", overflowY: "auto", WebkitOverflowScrolling: "touch", padding: "16px 16px 40px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, position: "sticky", top: 0, background: "var(--fondo)", paddingBottom: 8, zIndex: 2 }}>
-          <div style={{ fontSize: "var(--fs-3)", fontWeight: 700, color: "var(--texto)" }}>📋 Ingreso a Urología</div>
+          <div style={{ fontSize: "var(--fs-3)", fontWeight: 700, color: "var(--texto)" }}>📋 Ingreso{esp().Nombre ? " a " + esp().Nombre : ""}</div>
           <button onClick={onClose} style={{ background: "none", border: "none", fontSize: 22, cursor: "pointer", color: "var(--texto-ter)", lineHeight: 1 }}>✕</button>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 8 }}>
@@ -15142,7 +15158,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
     doc.text("Historia y evolución clínica", W / 2, y, { align: "center" }); y += 9;
 
     const fmtFecha = (f) => { const [a, m, d] = (f || "").split("-"); return d ? `${d}/${m}/${a}` : (f || ""); };
-    const rolLabel = (r) => ({ urologo: "Urólogo", residente: "Residente de Urología", becado: "Residente de Urología", interno: "Interno", enfermeria: "Enfermería", admin: "Médico" }[r] || (r ? r.charAt(0).toUpperCase() + r.slice(1) : ""));
+    const rolLabel = (r) => ({ urologo: esp().esUrologia ? "Urólogo" : (esp().Nombre ? `Especialista en ${esp().Nombre}` : "Médico especialista"), residente: `Residente${esp().Nombre ? " de " + esp().Nombre : ""}`, becado: `Residente${esp().Nombre ? " de " + esp().Nombre : ""}`, interno: "Interno", enfermeria: "Enfermería", admin: "Médico" }[r] || (r ? r.charAt(0).toUpperCase() + r.slice(1) : ""));
     // Exámenes recientes (últimos 7 días o los 3 más nuevos) antes de las
     // evoluciones, como en la ficha.
     const ultEx = ultimosExamenesDe(examenes);
@@ -15639,7 +15655,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
               value={nuevoServicioInline}
               onChange={e => setNuevoServicioInline(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); crearServicioInline(); } }}
-              placeholder="Ej: MQ 1, Urología 3er piso"
+              placeholder={`Ej: MQ 1, ${esp().Nombre || "Medicina"} 3er piso`}
               style={{flex:1, ...inputStyle}}
             />
             <button
@@ -18430,6 +18446,7 @@ useEffect(() => {
 
   const isAdmin = currentUser?.rol === "admin";
   const usuarioClinico = useUsuarioClinico(currentUser);
+  fijarUsuarioActivo(currentUser);   // especialidad que usan los prompts y textos (ver packs/index.js)
   const adminPuro = soloAdministra(currentUser); // sin perfil clínico: solo ve Administración en la barra
   // El registro de uso necesita saber quién y en qué equipo, y cambia al
   // moverse entre contextos.
@@ -19227,7 +19244,7 @@ if (imgsResult.ok) {
   body: JSON.stringify({
     model: "claude-sonnet-5",
     max_tokens: 1300,
-    system: SYSTEM_PROMPT,
+    system: promptSistema(),
     messages: [{role: "user", content: `Mapa conceptual sobre: "${tema}". SOLO JSON.`}],
   }),
 });
@@ -19462,11 +19479,11 @@ if (!currentUser) {
       titulo: "Biblioteca",
       secciones: [
         ...(!fnOculta(config, "biblio:protocolos") ? [["protocolos", "📘 Protocolos"]] : []),
-        ["cirugias", "🔪 Cirugías"],
+        ...(esp().esUrologia ? [["cirugias", "🔪 Cirugías"]] : []),   // biblioteca de cirugías urológicas
         ...(!fnOculta(config, "biblio:videos") ? [["videos", "📚 Videos"]] : []),
         ...(!fnOculta(config, "biblio:preguntas") ? [["preguntas", "❓ Preguntas"]] : []),
-        ...(!fnOculta(config, "biblio:medicamentos") ? [["medicamentos", "💊 Medicamentos"]] : []),
-        ...(!fnOculta(config, "biblio:scores") ? [["scores", "🧮 Scores"]] : []),
+        ...(esp().esUrologia && !fnOculta(config, "biblio:medicamentos") ? [["medicamentos", "💊 Medicamentos"]] : []),
+        ...(esp().esUrologia && !fnOculta(config, "biblio:scores") ? [["scores", "🧮 Scores"]] : []),
         ...(isAdmin ? [["documentos", "📄 Documentos"]] : []),
         ...(isAdmin ? [["imagenes", "🖼 Imágenes del chat"]] : []),
       ],

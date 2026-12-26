@@ -53,11 +53,13 @@ const MARCAS = {
   --fondo: #e9f5f3; --header-bg: #d3ece8; --fondo-suave: #f1f9f8;
   --primario: #12807a; --primario-osc: #0f4f4b; --primario-claro: #7fcfc6;
   --navy-fijo: #0f3f3c; --hoy-bg: #e6f6f4; --est-prog-bg: #e7f4f2;
+  --borde: #bfe0da; --texto: #163f3c; --texto-sec: #3f7f78; --texto-ter: #79a9a3;
 }
 [data-theme="dark"] {
   --fondo: #0d1b1a; --header-bg: #132826; --fondo-suave: #152422; --superficie: #1a2e2c;
   --primario: #45b8ad; --primario-osc: #7fcfc6; --primario-claro: #2f8a82;
   --navy-fijo: #0f2624; --hoy-bg: #1a3b38; --est-prog-bg: #1b3634;
+  --borde: #2c4a47; --texto: #dcf2ee; --texto-sec: #9fd0c8; --texto-ter: #6f9e98;
 }`,
     pack: "general",
     especialidades: [

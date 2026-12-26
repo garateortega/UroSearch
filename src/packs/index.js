@@ -1,0 +1,66 @@
+// ============================================================
+// PACKS DE ESPECIALIDAD
+// El núcleo (Camvebra) no nombra ninguna especialidad: todo lo propio de
+// una especialidad vive en su pack. Para agregar una, se crea su carpeta
+// con la misma forma que packs/urologia y se registra en PACKS.
+// ============================================================
+import urologia from "./urologia";
+import general from "./general";
+import anestesia from "./anestesia";
+import medicina_interna from "./medicina_interna";
+import { MARCA } from "../marca";
+
+export const PACKS = { urologia, general, anestesia, medicina_interna };
+
+// Pack que usa LogbookPanel si nadie le pasa uno.
+export const PACK_POR_DEFECTO = urologia;
+
+const sinTildes = (t) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+// Especialidad escrita en el perfil → id de pack. Devuelve null cuando la
+// especialidad no define un pack (interno, enfermería, medicina general…):
+// en ese caso manda la marca del sitio. Un id sin pack todavía (cirugía,
+// anestesia…) también cae en la marca, hasta que se cree su carpeta.
+export function packIdDeEspecialidad(texto) {
+  const t = sinTildes(texto);
+  if (/urolog/.test(t)) return "urologia";
+  if (/cirug/.test(t)) return "cirugia";
+  if (/ginec|obstet/.test(t)) return "ginecologia";
+  if (/anestes/.test(t)) return "anestesia";
+  if (/medicina interna/.test(t)) return "medicina_interna";
+  return null;
+}
+
+export function packPorId(id) {
+  return PACKS[id] || PACKS[MARCA.pack] || PACK_POR_DEFECTO;
+}
+
+// Pack del usuario. En un sitio con pack fijo (urosearch.com) es siempre ese.
+// En camvebra.cl, el de su especialidad si existe; si no, el general.
+export function packDelUsuario(usuario) {
+  if (MARCA.packFijo) return packPorId(MARCA.packFijo);
+  return packPorId(packIdDeEspecialidad(usuario?.especialidad));
+}
+
+// ─── Especialidad activa (textos y prompts de App.jsx) ───
+// App.jsx la fija en cada render con el usuario conectado; las funciones que
+// arman prompts fuera de los componentes la leen con esp().
+//   esUrologia:   si se muestran los contenidos de urología (scores, mapas…)
+//   Nombre:       "Urología", "Medicina Interna"… o "" si no hay una clara
+//   de:           " de urología", " de medicina interna"… o ""
+//   especialista: "médico urólogo", "médico especialista en …"
+let usuarioActivo = null;
+export function fijarUsuarioActivo(usuario) { usuarioActivo = usuario || null; }
+const SIN_ESPECIALIDAD = /^(interno|interna|enfermer|otro|otra |medicina general|residente$)/;
+export function esp() {
+  const pack = packDelUsuario(usuarioActivo);
+  if (pack.textosApp) return pack.textosApp;
+  const nombre = String(usuarioActivo?.especialidad || "").trim();
+  const valida = !!nombre && !SIN_ESPECIALIDAD.test(sinTildes(nombre));
+  return {
+    esUrologia: false,
+    Nombre: valida ? nombre : "",
+    de: valida ? " de " + nombre.toLowerCase() : "",
+    especialista: valida ? "médico especialista en " + nombre.toLowerCase() : "médico especialista",
+  };
+}
