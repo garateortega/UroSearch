@@ -69,10 +69,15 @@ const MARCAS = {
     pack: "general",
     // Íconos de las notificaciones (los mismos que marcas/camvebra/push/marca.js).
     push: { iconos: ["/icon-192.png"], badges: ["/push/badge-96.png"] },
+    // Al iniciar sesión toma el nombre, el ícono y los colores de la especialidad (identidades.js).
+    identidades: true,
     especialidades: [
-      "Anestesiología", "Cirugía General", "Ginecología y Obstetricia", "Medicina Interna",
-      "Pediatría", "Traumatología", "Urología", "Otra especialidad",
-      "Interno/a", "Enfermería", "Otro",
+      "Anestesiología", "Cardiología", "Cirugía General", "Cirugía Plástica y Reconstructiva",
+      "Dermatología", "Endocrinología", "Enfermedades Infecciosas", "Gastroenterología",
+      "Ginecología y Obstetricia", "Hematología", "Medicina Interna", "Nefrología", "Neumología",
+      "Neurología", "Oftalmología", "Oncología", "Otorrinolaringología", "Pediatría", "Psiquiatría",
+      "Radiología", "Traumatología y Ortopedia", "Urología",
+      "Otra especialidad", "Interno/a", "Enfermería", "Otro",
     ],
   },
 };

@@ -40,6 +40,7 @@ import { Ico } from "./iconos";
 import { encolar, procesarCola, pendientesCount } from "./offlineQueue";
 import { MARCA, svgLogoCamvebra } from "./marca";   // Camvebra · paso 1: nombre, logo y colores según el sitio
 import { packDelUsuario, fijarUsuarioActivo, esp } from "./packs";   // Camvebra · pasos 2 y 3: especialidad del usuario y su logbook
+import { aplicarIdentidad } from "./identidades";   // Camvebra · paso 4c: nombre, ícono y colores de la especialidad
 
 // ============================================================
 // NOTIFICACIONES (nivel 1: dentro de la app)
@@ -2861,7 +2862,8 @@ function ConfigModal({ onClose, currentUser }) {
 // ─── Marca de agua: logo UroSearch como PNG (colores fijos, las var CSS no sirven en PDF) ───
 function logoWatermarkDataUrl() {
   return new Promise((resolve) => {
-    const svg = MARCA.logo === "camvebra" ? svgLogoCamvebra("#0F4F4B", "#2A9D8F", 'width="320" height="320"') : `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 50 50">
+    const svg = MARCA.logo === "especialidad" && MARCA.iconoSvg ? MARCA.iconoSvg.replace("<svg ", '<svg width="320" height="320" ')
+      : MARCA.logo === "camvebra" ? svgLogoCamvebra("#0F4F4B", "#2A9D8F", 'width="320" height="320"') : `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 50 50">
       <circle cx="25" cy="25" r="23.5" fill="#ffffff" stroke="#065A82" stroke-width="2"/>
       <path d="M 15 11 C 10 11, 8 14, 8 19 C 8 24, 10 27, 15 27 C 17.5 27, 19 26, 19.5 24 C 20 21, 20 16, 19.5 13.5 C 19 12, 17.5 11, 15 11 Z" fill="#065A82"/>
       <path d="M 17 27 C 19 30, 16 33, 18.5 36 C 21 39, 23 40, 25 42" stroke="#065A82" stroke-width="1.8" fill="none" stroke-linecap="round"/>
@@ -4278,45 +4280,45 @@ function ScoreBriganti() {
 }
 
 // Saludo inicial de Uros — 30 variantes que rotan al azar cada vez que se entra.
-// {n} se reemplaza por el primer nombre de la persona.
+// {n} se reemplaza por el primer nombre de la persona y {asistente} por el nombre del asistente.
 const SALUDOS_UROS = [
-  `👋 Hola {n}. Soy ${MARCA.asistente}, tu asistente clínico. ¿En qué te puedo ayudar?`,
-  `👋 ¡Qué bueno verte, {n}! Soy ${MARCA.asistente}. ¿Con qué partimos hoy?`,
-  `🩺 Hola {n}. ${MARCA.asistente} a la orden. ¿Qué necesitas revisar?`,
+  `👋 Hola {n}. Soy {asistente}, tu asistente clínico. ¿En qué te puedo ayudar?`,
+  `👋 ¡Qué bueno verte, {n}! Soy {asistente}. ¿Con qué partimos hoy?`,
+  `🩺 Hola {n}. {asistente} a la orden. ¿Qué necesitas revisar?`,
   "👋 ¡Hola, {n}! ¿En qué caso andas trabajando hoy?",
-  `😊 Buenas, {n}. Soy ${MARCA.asistente}. Pregúntame lo que necesites.`,
+  `😊 Buenas, {n}. Soy {asistente}. Pregúntame lo que necesites.`,
   "👋 Hola {n}. ¿Vemos algún paciente o una duda clínica?",
-  `🔎 Hola {n}, soy ${MARCA.asistente}. ¿Qué buscamos hoy?`,
+  `🔎 Hola {n}, soy {asistente}. ¿Qué buscamos hoy?`,
   "👋 ¡Listo para ayudarte, {n}! ¿Por dónde empezamos?",
   "🩺 Hola {n}. Cuéntame en qué te doy una mano.",
   "👋 ¡Hola de nuevo, {n}! ¿Qué tienes entre manos?",
-  `😊 Hola {n}, soy ${MARCA.asistente}. Aquí estoy para lo que necesites.`,
+  `😊 Hola {n}, soy {asistente}. Aquí estoy para lo que necesites.`,
   "👋 Buenas, {n}. ¿Una consulta rápida o algo más largo?",
   "📋 Hola {n}. ¿Revisamos guías, pacientes o logbook?",
-  `👋 ¡Hey, {n}! Soy ${MARCA.asistente}. Dispara tu pregunta.`,
+  `👋 ¡Hey, {n}! Soy {asistente}. Dispara tu pregunta.`,
   "🩺 Hola {n}, ¿en qué anda la urología hoy?",
   "👋 ¡Hola, {n}! ¿Te ayudo con una duda clínica?",
-  `😊 Qué tal, {n}. Soy ${MARCA.asistente}, tu copiloto clínico.`,
+  `😊 Qué tal, {n}. Soy {asistente}, tu copiloto clínico.`,
   "👋 Hola {n}. Estoy listo cuando tú lo estés.",
   "🔬 Buenas, {n}. ¿Qué caso analizamos?",
   "👋 ¡Hola, {n}! Cuéntame qué necesitas resolver.",
-  `🩺 Hola {n}, soy ${MARCA.asistente}. ¿Partimos con una consulta?`,
+  `🩺 Hola {n}, soy {asistente}. ¿Partimos con una consulta?`,
   "👋 ¡Bienvenido de vuelta, {n}! ¿En qué te apoyo?",
   "😊 Hola {n}. Pregunta con confianza, para eso estoy.",
   "👋 Buenas, {n}. ¿Vemos algo de litiasis, próstata, o…?",
-  `📖 Hola {n}, soy ${MARCA.asistente}. ¿Estudiamos o consultamos?`,
+  `📖 Hola {n}, soy {asistente}. ¿Estudiamos o consultamos?`,
   "👋 ¡Hola, {n}! ¿Qué duda te trajo por aquí?",
   "🩺 Qué gusto, {n}. Dime en qué te ayudo.",
   "👋 Hola {n}. Tu asistente de urología, listo.",
   "😊 ¡Hola, {n}! ¿Revisamos algún caso?",
-  `👋 Buenas, {n}. Aquí ${MARCA.asistente}. ¿Qué necesitas hoy?`,
+  `👋 Buenas, {n}. Aquí {asistente}. ¿Qué necesitas hoy?`,
   "🔬 Hola {n}. ¿Alguna duda de manejo o diagnóstico?",
   "👋 ¡Hola, {n}! ¿Te ayudo a preparar una cirugía?",
   "🩺 Qué tal, {n}. ¿Vemos una guía o un score?",
   "👋 Hola {n}. ¿Buscamos evidencia para un caso?",
   "😊 ¡Hola, {n}! ¿Repasamos algo de oncología uro?",
   "📋 Buenas, {n}. ¿Ordenamos tu logbook o vemos métricas?",
-  `👋 Hola {n}, soy ${MARCA.asistente}. ¿Consultamos algo puntual?`,
+  `👋 Hola {n}, soy {asistente}. ¿Consultamos algo puntual?`,
   "🔎 ¡Hola, {n}! ¿Qué te gustaría profundizar hoy?",
   "🩺 Hola {n}. Tu apoyo en urología, cuando lo necesites.",
 ];
@@ -4325,7 +4327,8 @@ function saludoAleatorio(nombre) {
   // Fuera de urología se omiten los saludos que nombran la especialidad.
   const saludos = esp().esUrologia ? SALUDOS_UROS : SALUDOS_UROS.filter((t) => !/urolog/i.test(t));
   const base = saludos[Math.floor(Math.random() * saludos.length)];
-  return base.replace("{n}", primer).replace(" .", ".").replace("  ", " ");
+  // {asistente}: el nombre del momento (en Camvebra cambia con la especialidad del perfil).
+  return base.replace("{n}", primer).replace("{asistente}", MARCA.asistente).replace(" .", ".").replace("  ", " ");
 }
 
 // Saludo inicial de Uros (texto plano para el chat)
@@ -4779,7 +4782,16 @@ function IconoTab({ tipo, activo }) {
   }
 }
 
+let _logosEspecialidad = 0;
 function LogoUroSearch({ size = 40 }) {
+  // En Camvebra con sesión: el ícono de la especialidad (identidades.js). Cada
+  // copia lleva sus propios id internos, por si se ven dos logos a la vez.
+  const nLogo = useRef(0);
+  if (!nLogo.current) nLogo.current = ++_logosEspecialidad;
+  if (MARCA.logo === "especialidad" && MARCA.iconoSvg) {
+    const svg = MARCA.iconoSvg.replace("<svg ", `<svg width="${size}" height="${size}" `).replace(/cv-([a-z]+)-clip/g, `cv-$1-clip-${nLogo.current}`);
+    return <span aria-hidden="true" style={{ display: "inline-flex", width: size, height: size, flexShrink: 0 }} dangerouslySetInnerHTML={{ __html: svg }} />;
+  }
   // En Camvebra: una "C" que envuelve una cruz clínica.
   if (MARCA.logo === "camvebra") return (
     <svg width={size} height={size} viewBox="0 0 50 50">
@@ -7308,6 +7320,24 @@ function AdminPanel({ currentUser, setCurrentUser }) {
       : `Ya no eres administrador de ${MARCA.nombre}. Tu perfil y tus datos siguen igual.`, "general", hacerAdmin ? { tab: "admin" } : null);
     uroToast(hacerAdmin ? `✓ ${u.nombre} es administrador. Verá la pestaña al volver a abrir la app.` : `✓ ${u.nombre} ya no es administrador.`);
   };
+  // Especialidad de una cuenta. Define qué contenido y qué logbook ve en
+  // Camvebra; en urosearch.com solo cambia cómo aparece en certificados y listas.
+  const [cambiandoEsp, setCambiandoEsp] = useState(null);
+  const cambiarEspecialidad = async (u, especialidad) => {
+    if (!especialidad || especialidad === u.especialidad) return;
+    setCambiandoEsp(u.id);
+    const { data, error } = await supabase.from("perfiles").update({ especialidad }).eq("id", u.id).select("id");
+    setCambiandoEsp(null);
+    if (error) return uroToast("Error al cambiar la especialidad: " + error.message);
+    // Sin error pero sin filas: la base no dejó escribir (permisos).
+    if (!data?.length) return uroToast("⚠️ La base no permitió cambiar la especialidad de esta cuenta.");
+    setPerfiles(prev => prev.map(x => x.id === u.id ? { ...x, especialidad } : x));
+    const esYo = u.id === currentUser?.id;
+    if (esYo && setCurrentUser) setCurrentUser(c => c ? { ...c, especialidad } : c);
+    registrarEvento("admin_especialidad", { cuenta: u.id, especialidad });
+    if (!esYo) crearNotificacion(u.id, `Tu especialidad en ${MARCA.nombre} ahora es ${especialidad}. Cierra la app y vuelve a abrirla para ver el contenido de tu especialidad.`, "general", null);
+    uroToast(esYo ? `✓ Tu especialidad ahora es ${especialidad}.` : `✓ ${u.nombre || "La cuenta"} ahora tiene la especialidad ${especialidad}. Lo verá al volver a abrir la app.`);
+  };
   const cambiarRolClinico = async (u, rol) => {
     const { error } = await supabase.rpc("admin_definir_rol_clinico", { p_user: u.id, p_rol: rol || null });
     if (error) return uroToast("⚠️ " + _errorMigracion(error.message));
@@ -7416,6 +7446,15 @@ function AdminPanel({ currentUser, setCurrentUser }) {
                   </select>
                 </div>
               )}
+              {/* Especialidad: define el contenido y el logbook de la cuenta en Camvebra */}
+              <div style={{display:"flex",alignItems:"center",gap:6,marginTop:8,flexWrap:"wrap"}}>
+                <span style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)"}}>Especialidad:</span>
+                <select value={u.especialidad || ""} disabled={cambiandoEsp===u.id} onChange={e=>cambiarEspecialidad(u, e.target.value)} style={{padding:"4px 8px",fontSize:"var(--fs-1)",borderRadius:6,border:"0.5px solid var(--borde)",background:"var(--superficie)",color:"var(--texto)",cursor:"pointer",opacity:cambiandoEsp===u.id?0.6:1}}>
+                  {!u.especialidad && <option value="" disabled>— Sin especialidad —</option>}
+                  {u.especialidad && !ESPECIALIDADES.includes(u.especialidad) && <option value={u.especialidad}>{u.especialidad}</option>}
+                  {ESPECIALIDADES.map(x=><option key={x} value={x}>{x}</option>)}
+                </select>
+              </div>
               {u.estado === "aprobado" && u.rol !== "admin" && (
                 <button onClick={()=>definirAdmin(u, true)} disabled={cambiandoAdmin===u.id} style={{width:"100%",marginTop:8,padding:"7px",fontSize:"var(--fs-1)",background:"var(--superficie)",color:"var(--primario)",border:"0.5px solid var(--primario)",borderRadius:6,cursor:"pointer",fontWeight:600,opacity:cambiandoAdmin===u.id?0.6:1}}>🛡️ Nombrar administrador</button>
               )}
@@ -18447,6 +18486,7 @@ useEffect(() => {
   const isAdmin = currentUser?.rol === "admin";
   const usuarioClinico = useUsuarioClinico(currentUser);
   fijarUsuarioActivo(currentUser);   // especialidad que usan los prompts y textos (ver packs/index.js)
+  aplicarIdentidad(currentUser?.especialidad);   // en Camvebra: GineSearch, CardioSearch… (sin sesión, Camvebra)
   const adminPuro = soloAdministra(currentUser); // sin perfil clínico: solo ve Administración en la barra
   // El registro de uso necesita saber quién y en qué equipo, y cambia al
   // moverse entre contextos.

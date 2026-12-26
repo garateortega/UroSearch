@@ -23,7 +23,7 @@ const sinTildes = (t) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, 
 // anestesia…) también cae en la marca, hasta que se cree su carpeta.
 export function packIdDeEspecialidad(texto) {
   const t = sinTildes(texto);
-  if (/urolog/.test(t)) return "urologia";
+  if (/\burolog/.test(t)) return "urologia";   // \b: "neurología" también contiene "urolog"
   if (/cirug/.test(t)) return "cirugia";
   if (/ginec|obstet/.test(t)) return "ginecologia";
   if (/anestes/.test(t)) return "anestesia";
