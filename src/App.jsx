@@ -6287,10 +6287,11 @@ function BoletinModal({ currentUser }) {
         // base son de urosearch.com. Se recuerda por persona, en otra clave.
         if (MARCA.anuncio) {
           const vistos = await leerFlagsVistos(currentUser.id);
-          if (vistos.anuncio_marca !== MARCA.anuncio.id) {   // primero, la bienvenida
+          const claveVisto = MARCA.anuncio.claveVisto || "anuncio_marca";
+          if (vistos[claveVisto] !== MARCA.anuncio.id) {   // primero, la bienvenida
             if (!vivo) return;
             setBoletin(MARCA.anuncio);
-            marcarFlagVisto(currentUser.id, "anuncio_marca", MARCA.anuncio.id);
+            marcarFlagVisto(currentUser.id, claveVisto, MARCA.anuncio.id);
             return;
           }
           // Después, el más reciente para su especialidad. Se recuerda la fecha:

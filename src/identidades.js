@@ -4,7 +4,8 @@
 // Al iniciar sesión, Camvebra toma el nombre, el ícono y los colores de la
 // especialidad del perfil (GineSearch, CardioSearch…). Antes de entrar, y para
 // internos, enfermería u "Otro", se ve Camvebra. Solo actúa en las marcas con
-// `identidades: true` en marca.js: urosearch.com nunca cambia.
+// `identidades: true` (o `identidadFija`, como SurgicSearch) en marca.js:
+// urosearch.com nunca cambia.
 //
 // Los colores y los íconos salen de tools/identidades_gen.py, que revisa el
 // contraste (letra blanca en los botones, texto sobre el fondo) en claro y en
@@ -45,7 +46,7 @@ export const IDENTIDADES = [
     colorPdf: [31, 134, 73],
     claro: { "--fondo": "#e9f9f0", "--header-bg": "#d5f3e1", "--fondo-suave": "#f3fcf7", "--primario": "#1f8649", "--primario-osc": "#1a703d", "--primario-claro": "#7cdea4", "--navy-fijo": "#114526", "--hoy-bg": "#e5f8ed", "--est-prog-bg": "#e5f5ec", "--borde": "#bde5cd", "--borde-suave": "#d7efe1", "--texto": "#144327", "--texto-sec": "#2e7a4d", "--texto-ter": "#51a875" },
     oscuro: { "--fondo": "#0d1912", "--header-bg": "#122419", "--fondo-suave": "#14261c", "--superficie": "#1a2e22", "--borde": "#2e4c3a", "--borde-suave": "#243c2e", "--primario-osc": "#90dfb0", "--primario-claro": "#2c9657", "--navy-fijo": "#13251a", "--hoy-bg": "#1f3d2b", "--est-prog-bg": "#1e3829", "--texto": "#def2e6", "--primario": "#27a55b", "--texto-sec": "#94d1ad", "--texto-ter": "#60a97e" },
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50"><circle cx="25" cy="25" r="23.5" fill="#fff" stroke="#27a75b" stroke-width="2"/><clipPath id="cv-surgic-clip"><circle cx="25" cy="25" r="22.3"/></clipPath><g clip-path="url(#cv-surgic-clip)"><path d="M0 36 C8 31 16 41 25 36 C34 31 42 41 50 36 V50 H0 Z" fill="#27a75b"/><path d="M0 40.5 C8 36 16 45 25 40.5 C34 36 42 45 50 40.5 V50 H0 Z" fill="#86dda9"/></g><path d="M14.4 35.6 L29.2 20.8 L31.4 23 L16.6 37.8 Z" fill="#86dda9"/><path d="M29.2 20.8 C31 16.2 34.8 12.6 38.2 11.8 C37.4 15.2 33.8 19 31.4 23 Z" fill="#27a75b"/></svg>`,
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50"><circle cx="25" cy="25" r="24" fill="#f0faf7"/><clipPath id="cv-surgic-clip"><circle cx="25" cy="25" r="24"/></clipPath><g clip-path="url(#cv-surgic-clip)"><path d="M0 40 C16 44 26 33 50 35 V50 H0 Z" fill="#0b783e"/><path d="M0 42 C18 45 28 36 50 37" stroke="#f0faf7" stroke-width=".4" fill="none"/><path d="M0 45 C20 47 26 39 50 40.4 V50 H0 Z" fill="#82b98f" stroke="#f0faf7" stroke-width=".6"/></g><circle cx="25" cy="25" r="24.1" fill="none" stroke="#0b783e" stroke-width="1.6"/><path d="M22 25 L24.2 27 C22.8 28 22.3 28.9 22.2 30.2 L17.2 35.4 C15 37.6 12.6 38.1 9.6 37.7 L20.9 27.5 Z" fill="#82b98f"/><path d="M17.2 32.2 L21.2 28.1" stroke="#f0faf7" stroke-width=".9" stroke-linecap="round"/><path d="M24.6 24 L37 11.3" stroke="#0b783e" stroke-width="4.3" stroke-linecap="round"/><path d="M25.8 19.4 L29.2 22.6 M27.8 17.4 L31.1 20.6 M29.7 15.5 L32.8 18.6" stroke="#f0faf7" stroke-width=".6"/></svg>`,
   },
   {
     id: "ginecologia", nombre: "GineSearch", area: "Ginecología", tm: "",
@@ -213,8 +214,8 @@ let actual;   // id de la identidad aplicada (null = la de la marca)
 // marca si no tiene, o si no hay sesión). Se llama en cada render de la app y
 // solo hace algo cuando la identidad cambia.
 export function aplicarIdentidad(especialidad) {
-  if (!BASE.identidades) return null;
-  const idt = identidadDeEspecialidad(especialidad);
+  if (!BASE.identidades && !BASE.identidadFija) return null;
+  const idt = BASE.identidadFija ? IDENTIDADES.find((i) => i.id === BASE.identidadFija) : identidadDeEspecialidad(especialidad);
   const clave = idt ? idt.id : null;
   if (clave === actual) return idt;
   actual = clave;

@@ -29,6 +29,13 @@ const MARCAS = {
     color: "#12807a",
     excluir: [".well-known", ".well-know", "uros"],
   },
+  surgicsearch: {
+    titulo: "SurgicSearch",
+    tituloPestana: "SurgicSearch - Asistente Clínico de Cirugía",
+    descripcion: "SurgicSearch - Asistente Clínico de Cirugía",
+    color: "#1f8649",
+    excluir: [".well-known", ".well-know", "uros"],
+  },
 };
 
 export default function marca() {

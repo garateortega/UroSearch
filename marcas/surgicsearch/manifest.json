@@ -1,0 +1,29 @@
+{
+  "name": "SurgicSearch",
+  "short_name": "SurgicSearch",
+  "description": "Asistente Clínico de Cirugía",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "lang": "es-CL",
+  "theme_color": "#1f8649",
+  "background_color": "#e9f9f0",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

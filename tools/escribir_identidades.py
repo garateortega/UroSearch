@@ -12,7 +12,8 @@ out = ['''// ============================================================
 // Al iniciar sesión, Camvebra toma el nombre, el ícono y los colores de la
 // especialidad del perfil (GineSearch, CardioSearch…). Antes de entrar, y para
 // internos, enfermería u "Otro", se ve Camvebra. Solo actúa en las marcas con
-// `identidades: true` en marca.js: urosearch.com nunca cambia.
+// `identidades: true` (o `identidadFija`, como SurgicSearch) en marca.js:
+// urosearch.com nunca cambia.
 //
 // Los colores y los íconos salen de tools/identidades_gen.py, que revisa el
 // contraste (letra blanca en los botones, texto sobre el fondo) en claro y en
@@ -56,8 +57,8 @@ let actual;   // id de la identidad aplicada (null = la de la marca)
 // marca si no tiene, o si no hay sesión). Se llama en cada render de la app y
 // solo hace algo cuando la identidad cambia.
 export function aplicarIdentidad(especialidad) {
-  if (!BASE.identidades) return null;
-  const idt = identidadDeEspecialidad(especialidad);
+  if (!BASE.identidades && !BASE.identidadFija) return null;
+  const idt = BASE.identidadFija ? IDENTIDADES.find((i) => i.id === BASE.identidadFija) : identidadDeEspecialidad(especialidad);
   const clave = idt ? idt.id : null;
   if (clave === actual) return idt;
   actual = clave;

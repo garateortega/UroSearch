@@ -1,7 +1,7 @@
 // ============================================================
 // MARCA DEL SITIO
 // La marca la decide el dominio: cada proyecto de Vercel compila con su
-// variable VITE_MARCA (urosearch, camvebra). Sin la variable queda UroSearch.
+// variable VITE_MARCA (urosearch, camvebra, surgicsearch). Sin la variable queda UroSearch.
 //   nombre, tm:      nombre visible y símbolo de marca (™ solo si está en trámite)
 //   asistente:       cómo se llama el asistente del chat
 //   mascota:         si se muestran las imágenes de la mascota (public/uros/)
@@ -13,7 +13,8 @@
 //   anuncio:         novedades propias, en vez de los boletines de la base (que es
 //                    compartida con urosearch.com). Para otro anuncio, cambia el id.
 //   css:             colores que reemplazan los de UroSearch (vacío = los de siempre)
-// SurgicSearch se agrega aquí cuando su proyecto pase a este repo.
+//   identidades:     si toma nombre, ícono y colores de identidades.js según el perfil
+//   identidadFija:   id de identidades.js que usa siempre, con o sin sesión
 // ============================================================
 const MARCAS = {
   urosearch: {
@@ -93,6 +94,40 @@ const MARCAS = {
       "Radiología", "Traumatología y Ortopedia", "Urología",
       "Otra especialidad", "Interno/a", "Enfermería", "Otro",
     ],
+  },
+  // surgicsearch.com. El logo y los colores salen de la identidad "cirugia".
+  surgicsearch: {
+    nombre: "SurgicSearch",
+    tm: "™",
+    asistente: "SurgicSearch",
+    mascota: false,
+    subtitulo: "Asistente Clínico de Cirugía",
+    descripcion: "app clínica de cirugía",
+    asistenteDesc: "asistente clínico de cirugía",
+    comoEspecialista: "como cirujano",
+    etiquetaEspecialista: "Cirujano/a",
+    accesoRestringido: "quirúrgico autorizado",
+    equipoAutorizado: "del equipo de cirugía autorizados",
+    dominioCorreo: "hospital.cl",
+    colorPdf: [31, 134, 73],
+    logo: "especialidad",
+    css: "",
+    identidadFija: "cirugia",
+    pack: "general",
+    packFijo: "general",   // pasa a "cirugia" cuando exista su pack (logbook propio)
+    push: { iconos: ["/icon-192.png"], badges: ["/push/badge-96.png"] },
+    version: "v3.0.0",
+    anuncio: {
+      id: "surgicsearch-3.0",
+      claveVisto: "anuncio_surgicsearch",   // aparte de Camvebra: la cuenta es la misma
+      titulo: "Bienvenido al nuevo SurgicSearch",
+      fecha_creacion: "2026-12-26T12:00:00",
+      contenido: [
+        "• SurgicSearch ahora comparte plataforma con Camvebra y UroSearch: la misma cuenta sirve en los tres sitios.",
+        "• Estamos en etapa inicial: el logbook y los contenidos de cirugía se irán sumando por etapas.",
+      ].join("\n"),
+    },
+    especialidades: ["Cirugía General", "Residente Cirugía", "Medicina General", "Anestesiología", "Interno/a", "Enfermería", "Otro"],
   },
 };
 
