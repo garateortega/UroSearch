@@ -1,11 +1,17 @@
 // ============================================================
 // UroSearch — Service Worker de notificaciones push
-// Ubicación: public/push/sw.js  (se sirve como /push/sw.js, scope /push/)
+// Ubicación: public/push/sw.js (se sirve como /push/sw.js, scope /push/)
 //
 // Este archivo decide CÓMO se ve la notificación en el celular. El ícono
 // grande siempre es la CARA REDONDA de Uros y el badge (ícono chico
 // monocromo del status bar) su silueta — sin importar qué mande el
 // servidor: si el payload trae icon/badge propios, se ignoran.
+//
+// v3.10.0 — Al tocar la notificación, la app abre lo que corresponde
+// (paciente, cirugía, catéter). La app no está bajo el scope de este SW, así
+// que no se la puede "navegar": se le avisa qué notificación se tocó por tres
+// vías (mensaje directo, BroadcastChannel y una caché que lee al volver al
+// frente) y, si estaba cerrada, se abre con el aviso en la URL.
 // ============================================================
 
 // Candidatos de ícono, en orden de preferencia. Se usa el primero que
@@ -73,28 +79,44 @@ self.addEventListener("push", (event) => {
 
     const opciones = {
       body: data.body || "",
-      icon: iconoResuelto || undefined,   // ← la cara de Uros (si el archivo existe)
-      badge: badgeResuelto || undefined,  // ← la silueta de Uros
+      icon: iconoResuelto || undefined, // ← la cara de Uros (si el archivo existe)
+      badge: badgeResuelto || undefined, // ← la silueta de Uros
       vibrate: data.vibrate || [60, 40, 60],
-      tag: data.tag || undefined,          // agrupa/reemplaza notificaciones del mismo tipo
+      tag: data.tag || undefined, // agrupa/reemplaza notificaciones del mismo tipo
       renotify: !!data.tag,
-      data: { url: data.url || "/", ...(data.data || {}) },
+      data: { url: data.url || "/", id: data.id || null, ...(data.data || {}) },
     };
     await self.registration.showNotification(titulo, opciones);
   })());
 });
 
+const CANAL = "uro-aviso";
+const CLAVE_CACHE = "/__uro_aviso";
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const destino = (event.notification.data && event.notification.data.url) || "/";
-  event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientes) => {
-      // Si ya hay una ventana de la app abierta, la enfocamos.
-      for (const c of clientes) {
-        if ("focus" in c) { c.navigate?.(destino); return c.focus(); }
-      }
-      // Si no, abrimos una nueva.
-      if (self.clients.openWindow) return self.clients.openWindow(destino);
-    })
-  );
+  const d = event.notification.data || {};
+  const aviso = {
+    texto: event.notification.body || "",
+    id: d.id || null,
+    tipo: event.notification.tag || null,
+    en: Date.now(),
+  };
+  // Una URL propia del servidor manda; si no, la app con el aviso.
+  const propia = d.url && d.url !== "/" ? d.url : null;
+  const url = propia || "/?aviso=" + encodeURIComponent(JSON.stringify(aviso));
+
+  event.waitUntil((async () => {
+    // Primero se guarda: si la app estaba congelada en segundo plano (iPhone),
+    // lo lee al volver al frente aunque se pierda el mensaje.
+    try { const c = await caches.open(CANAL); await c.put(CLAVE_CACHE, new Response(JSON.stringify(aviso), { headers: { "content-type": "application/json" } })); } catch { /* sin caché */ }
+    const clientes = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const abierto = clientes.find((c) => "focus" in c);
+    if (abierto) {
+      try { abierto.postMessage({ uroAviso: aviso }); } catch { /* sigue */ }
+      try { const bc = new BroadcastChannel(CANAL); bc.postMessage(aviso); bc.close(); } catch { /* sigue */ }
+      try { await abierto.focus(); return; } catch { /* sin permiso para enfocar: se abre */ }
+    }
+    if (self.clients.openWindow) await self.clients.openWindow(url);
+  })());
 });
