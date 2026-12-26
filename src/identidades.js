@@ -66,10 +66,10 @@ export const IDENTIDADES = [
   {
     id: "cardiologia", nombre: "CardioSearch", area: "Cardiología", tm: "",
     patron: /cardio/,
-    colorPdf: [86, 127, 63],
-    claro: { "--fondo": "#f0f6ec", "--header-bg": "#e2eddb", "--fondo-suave": "#f7faf5", "--primario": "#567f3f", "--primario-osc": "#3f5c2e", "--primario-claro": "#a6c992", "--navy-fijo": "#273a1d", "--hoy-bg": "#edf4e9", "--est-prog-bg": "#ecf2e8", "--borde": "#ceddc5", "--borde-suave": "#e1eadb", "--texto": "#273a1d", "--texto-sec": "#51773c", "--texto-ter": "#6fa451" },
-    oscuro: { "--fondo": "#12170f", "--header-bg": "#192015", "--fondo-suave": "#1c2318", "--superficie": "#222a1e", "--borde": "#3b4634", "--borde-suave": "#2e3829", "--primario-osc": "#b1cfa0", "--primario-claro": "#588141", "--navy-fijo": "#1b2216", "--hoy-bg": "#2b3725", "--est-prog-bg": "#293323", "--texto": "#e6f0e0", "--primario": "#6b9c4e", "--texto-sec": "#accc99", "--texto-ter": "#7ba960" },
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50"><circle cx="25" cy="25" r="23.5" fill="#fff" stroke="#699a4d" stroke-width="2"/><path d="M25 37.5 C14 29.5 10.8 23.6 13.4 18.6 C15.9 14 21.6 14.4 25 18.6 C28.4 14.4 34.1 14 36.6 18.6 C39.2 23.6 36 29.5 25 37.5 Z" fill="#699a4d"/><path d="M13.8 25.2 H19.6 L21.8 21 L25 30.2 L27.6 22.2 L29.2 25.2 H36.2" stroke="#fff" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    colorPdf: [198, 40, 40],
+    claro: { "--fondo": "#f9e9e9", "--header-bg": "#f3d5d5", "--fondo-suave": "#fcf3f3", "--primario": "#c62828", "--primario-osc": "#731717", "--primario-claro": "#de7c7c", "--navy-fijo": "#451111", "--hoy-bg": "#f8e5e5", "--est-prog-bg": "#f5e5e5", "--borde": "#e5bdbd", "--borde-suave": "#efd7d7", "--texto": "#431414", "--texto-sec": "#943838", "--texto-ter": "#b46464" },
+    oscuro: { "--fondo": "#190d0d", "--header-bg": "#241212", "--fondo-suave": "#261414", "--superficie": "#2e1a1a", "--borde": "#4c2e2e", "--borde-suave": "#3c2424", "--primario-osc": "#df9090", "--primario-claro": "#962c2c", "--navy-fijo": "#251313", "--hoy-bg": "#3d1f1f", "--est-prog-bg": "#381e1e", "--texto": "#f2dede", "--primario": "#de5e5e", "--texto-sec": "#d19494", "--texto-ter": "#a96060" },
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50"><circle cx="25" cy="25" r="23.5" fill="#fff" stroke="#c62828" stroke-width="2"/><path d="M25 37.5 C14 29.5 10.8 23.6 13.4 18.6 C15.9 14 21.6 14.4 25 18.6 C28.4 14.4 34.1 14 36.6 18.6 C39.2 23.6 36 29.5 25 37.5 Z" fill="#c62828"/><path d="M13.8 25.2 H19.6 L21.8 21 L25 30.2 L27.6 22.2 L29.2 25.2 H36.2" stroke="#fff" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   },
   {
     id: "traumatologia", nombre: "TraumaSearch", area: "Traumatología y Ortopedia", tm: "",
