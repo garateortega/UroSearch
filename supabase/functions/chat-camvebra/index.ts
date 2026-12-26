@@ -2,6 +2,9 @@
 // Copia de chat-claude, que sigue sirviendo a urosearch.com sin cambios. Aquí
 // el asistente responde según la especialidad del perfil: en Urología usa las
 // mismas instrucciones de chat-claude; en las demás, promptEspecialidad().
+// Privacidad: antes de llamar a la IA, los nombres, RUT y fichas de pacientes se
+// cambian por códigos en las preguntas, el historial y las notas (Anonimizador).
+// No cubre el camino B: fotos, dictados y órdenes viajan completos.
 // Despliegue: función nueva "chat-camvebra", con "Verify JWT" desactivado (la
 // sesión se valida aquí adentro). Después, en el proyecto camvebra de Vercel,
 // VITE_CHAT_FUNCTION_URL debe terminar en /functions/v1/chat-camvebra.
@@ -402,25 +405,104 @@ const COL_OMITIR = /^(telefono|celular|fono|email|correo|direccion|domicilio)$/i
 // de médicos que caigan ahí se restauran igual en la app.
 const TABLAS_CON_NOMBRE_PACIENTE = /\b(ingresos|comites|interconsultas)\b/i;
 const COL_NOMBRE = /^(nombre|nombre_completo|nombres)$/i;
-const RUT_EN_TEXTO = /\b\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]\b/g;
+
+// Rótulos que anuncian un paciente: tras ellos basta UNA palabra de su nombre.
+const ANUNCIA_PACIENTE = /^(paciente|pacientes|pcte|pte|sr|sra|srta|senor|senora|senorita|don|dona)$/;
+const PARTICULA = /^(de|del|la|las|los|y|san|santa)$/;
+const CODIGO = /\[(?:PAC|RUT|FC)-\d+\]|\b(?:PAC|RUT)-\d+\b/gi;
+const soloRut = (v: string) => v.replace(/[^\dkK]/g, "").toLowerCase();
+type TipoCodigo = "PAC" | "RUT" | "FC";
+type Palabra = { t: string; ini: number; fin: number };
 
 class Anonimizador {
   private porValor = new Map<string, string>();
   lista: { tok: string; val: string }[] = [];
   private n = { PAC: 0, RUT: 0, FC: 0 };
   nombreEsPaciente = false;
+  // Directorio de los pacientes que el usuario puede ver (cargarDirectorio).
+  private nombres = new Map<string, string>();              // nombre normalizado → como está en la base
+  private porPalabra = new Map<string, Set<string>>();      // palabra → nombres normalizados que la contienen
+  private ruts = new Map<string, string>();
+  private fichas = new Set<string>();
 
-  token(tipo: "PAC" | "RUT" | "FC", val: string): string {
-    const clave = `${tipo}:${val}`;
+  private palabras(v: string): Palabra[] {
+    return [...v.matchAll(/[\p{L}\p{M}]+/gu)].map((m) => ({ t: sinTildes(m[0]), ini: m.index!, fin: m.index! + m[0].length }));
+  }
+  private clave(tipo: TipoCodigo, val: string): string {
+    if (tipo === "RUT") return soloRut(val);
+    return tipo === "PAC" ? this.palabras(val).map((p) => p.t).join(" ") || val : val;
+  }
+  registrar(tipo: TipoCodigo, bruto: unknown) {
+    const val = String(bruto ?? "").trim();
+    if (!val) return;
+    if (tipo === "RUT") { if (soloRut(val).length >= 8 && !this.ruts.has(soloRut(val))) this.ruts.set(soloRut(val), val); return; }
+    if (tipo === "FC") { this.fichas.add(val); return; }
+    const clave = this.clave("PAC", val);
+    if (this.nombres.has(clave)) return;
+    this.nombres.set(clave, val);
+    for (const p of clave.split(" ")) {
+      if (p.length < 2 || PARTICULA.test(p)) continue;
+      if (!this.porPalabra.has(p)) this.porPalabra.set(p, new Set());
+      this.porPalabra.get(p)!.add(clave);
+    }
+  }
+
+  // Mismo paciente → mismo código, aunque cambien mayúsculas, tildes o puntos.
+  token(tipo: TipoCodigo, val: string): string {
+    const clave = `${tipo}:${this.clave(tipo, val)}`;
     const previo = this.porValor.get(clave);
     if (previo) return previo;
     const tok = `[${tipo}-${++this.n[tipo]}]`;
     this.porValor.set(clave, tok);
-    this.lista.push({ tok, val });
+    this.lista.push({ tok, val: tipo === "RUT" ? this.ruts.get(soloRut(val)) || val : val });
     return tok;
   }
+
+  // Cambia por códigos los pacientes que aparezcan en un texto libre: dos o más
+  // palabras seguidas del mismo nombre, o una sola después de "paciente", "Sr."…
+  private ocultarNombres(v: string): string {
+    if (!this.porPalabra.size) return v;
+    const ps = this.palabras(v);
+    let out = "", desde = 0;
+    for (let i = 0; i < ps.length; i++) {
+      let posibles = this.porPalabra.get(ps[i].t);
+      if (!posibles) continue;
+      let ultimo = i, cuantas = 1;
+      for (let j = i + 1; j < ps.length; j++) {
+        if (!/^(?:[ \t\u00a0]+|,[ \t]*|-)$/.test(v.slice(ps[j - 1].fin, ps[j].ini))) break;
+        if (PARTICULA.test(ps[j].t)) continue;
+        const actuales: Set<string> = posibles;
+        const comunes = [...(this.porPalabra.get(ps[j].t) || [])].filter((c) => actuales.has(c));
+        if (!comunes.length) break;
+        posibles = new Set(comunes); ultimo = j; cuantas++;
+      }
+      if (cuantas < 2 && !(i > 0 && ANUNCIA_PACIENTE.test(ps[i - 1].t) && /^[.:]?[ \t]*$/.test(v.slice(ps[i - 1].fin, ps[i].ini)))) continue;
+      // Un solo paciente posible → su nombre completo; si hay varios, lo escrito.
+      const val = posibles.size === 1 ? this.nombres.get([...posibles][0])! : v.slice(ps[i].ini, ps[ultimo].fin);
+      out += v.slice(desde, ps[i].ini) + this.token("PAC", val);
+      desde = ps[ultimo].fin; i = ultimo;
+    }
+    return out + v.slice(desde);
+  }
   texto(v: string): string {
-    return v.replace(RUT_EN_TEXTO, (m) => this.token("RUT", m));
+    const numeros = v
+      .replace(/\b\d{1,2}\.?\d{3}\.?\d{3}\s?[-‐‑–]\s?[\dkK]\b/g, (m) => this.token("RUT", m))
+      .replace(/\b\d{7,8}[\dkK]\b/g, (m) => this.ruts.has(soloRut(m)) ? this.token("RUT", m) : m)
+      .replace(/\b((?:FC|ficha(?:\s+cl[ií]nica)?)\s*(?:n[°ºro.]*)?\s*[:#]?\s*)(\d{4,10})\b/gi, (_m, r, f) => r + this.token("FC", f))
+      .replace(/\b\d{5,10}\b/g, (m) => this.fichas.has(m) ? this.token("FC", m) : m);
+    // Los códigos ya puestos no se vuelven a revisar.
+    return numeros.split(/(\[(?:PAC|RUT|FC)-\d+\])/).map((p, i) => i % 2 ? p : this.ocultarNombres(p)).join("");
+  }
+  // Mensajes del chat. Un código de una respuesta antigua ya no tiene paciente
+  // asociado: si se dejara, podría mostrarse con el nombre de OTRO paciente.
+  mensaje(v: string): string { return this.texto(v.replace(CODIGO, "(paciente de una consulta anterior)")); }
+
+  // Código → valor real. Solo para la base de datos y para lo que ve el usuario.
+  restaurar(v: string, enSql = false): string {
+    return v.replace(/\[?\b((?:PAC|RUT|FC)-\d+)\b\]?/gi, (m, id) => {
+      const val = this.lista.find((x) => x.tok === `[${id.toUpperCase()}]`)?.val;
+      return val === undefined ? m : enSql ? val.replace(/'/g, "''") : val;
+    });
   }
   fila(obj: unknown): unknown {
     if (Array.isArray(obj)) return obj.map((x) => this.fila(x));
@@ -441,6 +523,35 @@ class Anonimizador {
     }
     return out;
   }
+}
+
+// Lee nombre, RUT y ficha de los pacientes que ESTE usuario puede ver (con sus
+// permisos), para reconocerlos en preguntas, historial y notas. No se guarda
+// entre consultas ni se envía a nadie. Si una tabla falla, se sigue con el resto.
+const PAGINA = 1000, MAX_PAGINAS = 5;
+async function cargarDirectorio(admin: SupabaseClient, userClient: SupabaseClient, anon: Anonimizador): Promise<void> {
+  const tablas = await esquemaCrudo(admin);
+  if (!tablas) { console.error("directorio de pacientes: esquema no disponible"); return; }
+  await Promise.all(tablas.map(async ({ tabla, columnas }) => {
+    const tipos = new Map<string, TipoCodigo>();
+    for (const { nombre } of columnas || []) {
+      if (COL_PACIENTE.test(nombre) || (TABLAS_CON_NOMBRE_PACIENTE.test(tabla) && COL_NOMBRE.test(nombre))) tipos.set(nombre, "PAC");
+      else if (COL_RUT.test(nombre)) tipos.set(nombre, "RUT");
+      else if (COL_FICHA.test(nombre)) tipos.set(nombre, "FC");
+    }
+    if (!tipos.size) return;
+    const cols = [...tipos.keys()];
+    for (let p = 0; p < MAX_PAGINAS; p++) {
+      let q = userClient.from(tabla).select(cols.join(","));
+      for (const c of cols) q = q.order(c);
+      const { data, error } = await q.range(p * PAGINA, (p + 1) * PAGINA - 1);
+      if (error) { console.error("directorio de pacientes:", tabla, error.message); return; }
+      const filas = (data || []) as unknown as Record<string, unknown>[];
+      for (const f of filas) for (const [c, tipo] of tipos) anon.registrar(tipo, f[c]);
+      if (filas.length < PAGINA) return;
+    }
+    console.error("directorio de pacientes:", tabla, "supera el tope de filas");
+  }));
 }
 
 // ─── Voyage: embeddings y reranking ─────────────────────────────────────────
@@ -675,6 +786,11 @@ async function chatV2(_req: Request, body: Record<string, unknown>, admin: Supab
     let uso: Uso = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
     let modelo = ajustes.chat_modelo;
     try {
+      await cargarDirectorio(admin, userClient, ctx.anon);
+      for (const m of historial) if (typeof m.content === "string") m.content = ctx.anon.mensaje(m.content);
+      ctx.contextoApp = ctx.anon.mensaje(ctx.contextoApp);
+      // La app necesita el mapa antes del texto, para mostrar los nombres reales.
+      if (ctx.anon.lista.length) emisor.enviar({ type: "urosearch", evento: "mapa", mapa: ctx.anon.lista });
       // "dale", "ok", "sí" después de una pregunta de Uros ("¿lo comparo con
       // meses anteriores?") es una respuesta, no charla: va al modelo grande.
       const previoAsistente = [...historial].reverse().find((m) => m.role === "assistant");
@@ -790,6 +906,7 @@ async function armarSistema(ctx: Contexto): Promise<unknown[]> {
     // La política "verificada" exige una biblioteca del área: hoy solo la hay en urología.
     !uro ? POLITICA_CAMVEBRA : ctx.ajustes.chat_modo === "verificada" ? POLITICA_VERIFICADA : POLITICA_GENERAL,
     ctx.ajustes.chat_instrucciones ? `\nINSTRUCCIONES DEL ADMINISTRADOR DE UROSEARCH (prevalecen sobre el estilo por defecto; nunca sobre la seguridad clínica ni la política de fuente${uro ? "" : "; se escribieron pensando en urología: aplica solo lo que sirva para tu área"}):\n${ctx.ajustes.chat_instrucciones}` : "",
+    "Pacientes: los nombres, RUT y fichas que escribe el usuario también te llegan como códigos ([PAC-1], [RUT-1], [FC-1]). Para buscar a ese paciente escribe el código dentro del SQL, por ejemplo unaccent(lower(iniciales)) like unaccent(lower('%[PAC-1]%')): el sistema lo cambia por el valor real antes de ejecutar. El mismo paciente puede aparecer con otro código si está escrito distinto en otra tabla. \"(paciente de una consulta anterior)\" significa que ya no sabes de quién se trata: si hace falta, pregúntalo.",
     `\n# PROTOCOLOS DEL SERVICIO DISPONIBLES (leer_protocolo)\n${listaProto}`,
   ].filter(Boolean).join("\n");
   return [
@@ -898,7 +1015,7 @@ async function bucleHerramientas(ctx: Contexto, historial: MensajeApi[], emisor:
       if (!b || b.type !== "tool_use") continue;
       const nombre = String(b.name);
       const input = (b.input || {}) as Record<string, unknown>;
-      emisor.estado(estadoHerramienta(nombre, input));
+      emisor.estado(ctx.anon.restaurar(estadoHerramienta(nombre, input)));
       const t0 = Date.now();
       const res = await ejecutarHerramienta(ctx, nombre, input);
       ctx.traza.push({ herramienta: nombre, input, ms: Date.now() - t0, error: res.error, resumen: res.texto.slice(0, 300) });
@@ -941,7 +1058,7 @@ async function ejecutarHerramienta(ctx: Contexto, nombre: string, input: Record<
       default: return { texto: `Herramienta desconocida: ${nombre}`, error: true };
     }
   } catch (e) {
-    return { texto: `Error ejecutando ${nombre}: ${(e as Error)?.message || String(e)}`, error: true };
+    return { texto: ctx.anon.texto(`Error ejecutando ${nombre}: ${(e as Error)?.message || String(e)}`), error: true };
   }
 }
 
@@ -1025,9 +1142,12 @@ async function hValoresColumna(ctx: Contexto, input: Record<string, unknown>): P
   const { data, error } = await ctx.userClient.rpc("chat_valores_columna", { p_tabla: tabla, p_columna: columna, p_limite: Math.min(200, Number(input.limite) || 40) });
   if (error) return { texto: `Error: ${error.message}`, error: true };
   const nombrePac = TABLAS_CON_NOMBRE_PACIENTE.test(tabla) && COL_NOMBRE.test(columna);
-  const anonimo = COL_PACIENTE.test(columna) || COL_RUT.test(columna) || COL_FICHA.test(columna) || nombrePac
-    ? (data as { valor: string; n: number }[]).map((r) => ctx.anon.fila({ [columna]: r.valor, n: r.n }))
-    : data;
+  ctx.anon.nombreEsPaciente = nombrePac;
+  const anonimo = ((data || []) as { valor: string; n: number }[]).map((r) => {
+    const { [columna]: valor } = ctx.anon.fila({ [columna]: r.valor }) as Record<string, unknown>;
+    return { valor, n: r.n };
+  });
+  ctx.anon.nombreEsPaciente = false;
   return { texto: JSON.stringify(anonimo) };
 }
 
@@ -1036,12 +1156,12 @@ async function hConsultarDatos(ctx: Contexto, input: Record<string, unknown>): P
   const proposito = String(input.proposito || "").trim().slice(0, 200);
   if (!sql) return { texto: "Falta el SQL.", error: true };
   if (sql.length > 4000) return { texto: "Consulta demasiado larga (máx. 4000 caracteres).", error: true };
-  const { data, error } = await ctx.userClient.rpc("chat_sql_lectura", { p_sql: sql, p_max_filas: 200 });
+  const { data, error } = await ctx.userClient.rpc("chat_sql_lectura", { p_sql: ctx.anon.restaurar(sql, true), p_max_filas: 200 });
   ctx.datos.consultas++;
-  if (proposito) ctx.datos.propositos.push(proposito);
+  if (proposito) ctx.datos.propositos.push(ctx.anon.restaurar(proposito));
   const conocidas = await nombresTablas(ctx.admin);
   for (const m of sql.toLowerCase().matchAll(/\b(?:from|join)\s+(?:public\.)?"?([a-z_][a-z0-9_]*)"?/g)) if (conocidas.has(m[1])) ctx.datos.tablas.add(m[1]);
-  if (error) return { texto: `Error de la base de datos: ${error.message}. Corrige la consulta y reintenta (revisa nombres de columnas en el ESQUEMA y usa valores_columna para los textos).`, error: true };
+  if (error) return { texto: `Error de la base de datos: ${ctx.anon.texto(error.message)}. Corrige la consulta y reintenta (revisa nombres de columnas en el ESQUEMA y usa valores_columna para los textos).`, error: true };
   const filas = Array.isArray(data) ? data : [];
   ctx.anon.nombreEsPaciente = TABLAS_CON_NOMBRE_PACIENTE.test(sql);
   const anonimas = ctx.anon.fila(filas);
