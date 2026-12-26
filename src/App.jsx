@@ -41,6 +41,7 @@ import { encolar, procesarCola, pendientesCount } from "./offlineQueue";
 import { MARCA, svgLogoCamvebra } from "./marca";   // Camvebra · paso 1: nombre, logo y colores según el sitio
 import { packDelUsuario, fijarUsuarioActivo, esp } from "./packs";   // Camvebra · pasos 2 y 3: especialidad del usuario y su logbook
 import { aplicarIdentidad } from "./identidades";   // Camvebra · paso 4c: nombre, ícono y colores de la especialidad
+import { AnunciosAdmin, ultimoAnuncioPara } from "./anunciosCamvebra";   // Camvebra: anuncios por especialidad
 
 // ============================================================
 // NOTIFICACIONES (nivel 1: dentro de la app)
@@ -6285,10 +6286,18 @@ function BoletinModal({ currentUser }) {
         // base son de urosearch.com. Se recuerda por persona, en otra clave.
         if (MARCA.anuncio) {
           const vistos = await leerFlagsVistos(currentUser.id);
-          if (vivo && vistos.anuncio_marca !== MARCA.anuncio.id) {
+          if (vistos.anuncio_marca !== MARCA.anuncio.id) {   // primero, la bienvenida
+            if (!vivo) return;
             setBoletin(MARCA.anuncio);
             marcarFlagVisto(currentUser.id, "anuncio_marca", MARCA.anuncio.id);
+            return;
           }
+          // Después, el más reciente para su especialidad. Se recuerda la fecha:
+          // si se oculta uno, no reaparece otro más antiguo.
+          const a = await ultimoAnuncioPara(currentUser.especialidad);
+          if (!vivo || !a || new Date(a.fecha_creacion) <= new Date(vistos.anuncio_fecha || 0)) return;
+          setBoletin(a);
+          marcarFlagVisto(currentUser.id, "anuncio_fecha", a.fecha_creacion);
           return;
         }
         const { data, error } = await supabase.from("boletines")
@@ -7389,7 +7398,7 @@ function AdminPanel({ currentUser, setCurrentUser }) {
 
       {/* Secciones desplegables: solo una abierta a la vez */}
       <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:16}}>
-        {[["cuentas","👥 Panel de administración","Cuentas del equipo clínico" + (counts.pendiente>0?` · ${counts.pendiente} pendiente${counts.pendiente===1?"":"s"}`:"")],["actividad","📊 Actividad de usuarios","Quién está en línea, qué hacen y estadísticas de uso"],["centros","🏥 Centros","Equipos y acceso de soporte"],["boletines","📢 Boletines","Comunicados a los usuarios"],["sugerencias","📬 Buzón de sugerencias","Feedback y evaluaciones del chat"]].filter(([id]) => id !== "boletines" || !MARCA.anuncio).map(([id,label,desc]) => (
+        {[["cuentas","👥 Panel de administración","Cuentas del equipo clínico" + (counts.pendiente>0?` · ${counts.pendiente} pendiente${counts.pendiente===1?"":"s"}`:"")],["actividad","📊 Actividad de usuarios","Quién está en línea, qué hacen y estadísticas de uso"],["centros","🏥 Centros","Equipos y acceso de soporte"],["boletines","📢 Boletines","Comunicados a los usuarios"],["anuncios","📣 Anuncios","Para todo Camvebra o por especialidad"],["sugerencias","📬 Buzón de sugerencias","Feedback y evaluaciones del chat"]].filter(([id]) => id !== (MARCA.anuncio ? "boletines" : "anuncios")).map(([id,label,desc]) => (
           <button key={id} onClick={()=>setSeccionAdmin(prev => prev===id ? null : id)} style={{display:"flex",alignItems:"center",gap:10,width:"100%",textAlign:"left",padding:"12px 14px",background:seccionAdmin===id?"var(--fondo-suave)":"var(--superficie)",border:"0.5px solid "+(seccionAdmin===id?"var(--primario)":"var(--borde)"),borderRadius:10,cursor:"pointer"}}>
             <span style={{flex:1,minWidth:0}}>
               <span style={{display:"block",fontSize:"var(--fs-2)",fontWeight:700,color:seccionAdmin===id?"var(--primario)":"var(--texto)"}}>{label}</span>
@@ -7494,6 +7503,7 @@ function AdminPanel({ currentUser, setCurrentUser }) {
       {seccionAdmin === "actividad" && <ActividadAdmin />}
       {seccionAdmin === "centros" && <CentrosAdmin />}
       {seccionAdmin === "boletines" && <BoletinesAdmin />}
+      {seccionAdmin === "anuncios" && <AnunciosAdmin />}
       {seccionAdmin === "sugerencias" && <FeedbackAdmin />}
     </div>
   );
