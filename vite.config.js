@@ -1,11 +1,13 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import marca from './vite-plugin-marca.js'   // Camvebra · paso 4: título, íconos y manifest según VITE_MARCA
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
     react(),
+    marca(),
     // ── PWA / offline (app-shell) ─────────────────────────────────────────────
     // Genera un service worker en la RAÍZ (scope "/") que precachea el build,
     // de modo que la app ABRE sin conexión. Es independiente del SW de push
