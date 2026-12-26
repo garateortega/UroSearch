@@ -24,7 +24,7 @@ function horaLocalHM() {
 }import { listarCirugias, crearCirugia, crearCirugiasBulk, actualizarCirugia, eliminarCirugia, listarPendientes, crearPendiente, actualizarPendiente, eliminarPendiente } from "./cirugias";
 import { listarConocimiento, obtenerConocimiento, crearConocimiento, eliminarConocimiento, listarVideos, crearVideo, eliminarVideo as eliminarVideoSupabase, listarPreguntas, crearPregunta, eliminarPregunta, crearChunks, listarChunks, buscarChunks, crearFigurasCapitulo, listarFigurasPendientes, obtenerProtocolosParaChat, marcarFiguraCurada, eliminarFiguraCapitulo, listarProtocolos, crearProtocolo, eliminarProtocolo, urlProtocolo } from "./biblioteca";
 import { supabase } from "./supabase"; // ← AJUSTA esta ruta si tu cliente está en otro archivo (ej: "./supabaseClient" o "./lib/supabase")
-import { uroToast, uroConfirm, UroDialogHost } from "./ui";
+import { uroToast, uroConfirm, UroDialogHost, AvisoFotoIA } from "./ui";
 import LogbookPanel from "./LogbookPanel";
 import InterconsultasPanel from "./InterconsultasPanel";
 import SeguimientoPanel, { resumenSeguimientoParaIA, AvisoSeguimiento, useAlertasSeguimiento } from "./SeguimientoPanel";
@@ -820,6 +820,7 @@ function ControlDictado({ dictado, etiqueta = "Dictar", ayuda, compacto = false 
             : ayuda || "Revisa siempre cifras y dosis antes de guardar."}
         </span>
       </div>
+      <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)", lineHeight: 1.35 }}>🔒 No menciones el nombre ni el RUT del paciente al dictar.</div>
       {error && <div style={{ fontSize: "var(--fs-0)", color: "var(--peligro)", fontWeight: 600 }}>{error}</div>}
     </div>
   );
@@ -11508,6 +11509,7 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
                   <button onClick={()=>{setAccionesTablaOpen(false);setVista("nuevo");}} style={menuAccTabla}>➕ Nueva cirugía</button>
                   <button onClick={()=>{setAccionesTablaOpen(false);inputExcelTablaRef.current?.click();}} disabled={extrayendoTabla} style={{...menuAccTabla,opacity:extrayendoTabla?0.6:1}}>📊 Importar Excel</button>
                   <button onClick={()=>{setAccionesTablaOpen(false);inputFotoTablaRef.current?.click();}} disabled={extrayendoTabla} style={{...menuAccTabla,opacity:extrayendoTabla?0.6:1}}>{extrayendoTabla?"🔍 Leyendo…":"📷 Foto tabla"}</button>
+                  <AvisoFotoIA style={{maxWidth:230,padding:"0 10px",margin:"2px 0 6px"}} />
                   <div style={{height:"0.5px",background:"var(--borde)",margin:"3px 6px"}}/>
                   <div style={{fontSize:"var(--fs-xs)",fontWeight:700,color:"var(--texto-ter)",padding:"3px 10px 1px",letterSpacing:0.4}}>VISTA</div>
                   <button onClick={()=>{setModoVista("mensual");setAccionesTablaOpen(false);}} style={{...menuAccTabla,background:modoVista==="mensual"?"var(--fondo-suave)":"none",fontWeight:modoVista==="mensual"?700:500}}>🗓️ Mensual</button>
@@ -11881,6 +11883,7 @@ function FotoExamenesModal({ paciente, currentUser, onGuardado, onClose }) {
         {fase === "capturar" && (
           <>
             <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-ter)", marginBottom: 10 }}>Toma o sube hasta 5 fotos, o un PDF (se procesan sus primeras páginas). Revisa antes de extraer.</div>
+            <AvisoFotoIA />
             {fotos.length > 0 && (
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
                 {fotos.map((d, i) => (
@@ -15630,6 +15633,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
               <div style={{fontSize:24,marginBottom:4}}>📷</div>
               <div style={{fontSize:"var(--fs-2)",fontWeight:600,color:"var(--texto)",marginBottom:2}}>Crear desde foto del ingreso</div>
               <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",marginBottom:10}}>La IA extrae diagnóstico, antecedentes, exámenes e historia. Hasta 3 fotos.</div>
+              <AvisoFotoIA />
               <button onClick={()=>inputFotoIngresoRef.current?.click()} style={{padding:"8px 16px",fontSize:"var(--fs-2)",fontWeight:600,background:"var(--primario)",color:"var(--texto-inv)",border:"none",borderRadius:8,cursor:"pointer"}}>Tomar / subir foto</button>
             </>
           )}
@@ -16989,6 +16993,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
                 {item(p.estado==="alta"?"↩️ Reactivar (marcar activo)":"✅ Dar de alta", ()=>cambiarEstado(p, p.estado==="alta"?"activo":"alta"), p.estado==="alta"?"var(--primario)":"var(--exito)")}
                 {item("📄 Adjuntar ingreso", ()=>setIngresoPacienteMenu(p))}
                 {item("📷 Ingreso desde foto", ()=>{ fotoMenuTargetRef.current = p; inputFotoMenuRef.current?.click(); })}
+                <AvisoFotoIA style={{margin:"-2px 4px 2px"}} />
                 {item("🔀 Cambiar de servicio", ()=>setMoverPaciente(p))}
                 {!servicioSinCama(p.servicio) && item("🛏️ Cambiar cama", ()=>{ setCamaInput(p.cama||""); setMoverInfo({ pacienteId:p.id, iniciales:p.iniciales, servicio:p.servicio, prevServicio:p.servicio, prevCama:p.cama, soloCama:true }); })}
                 {puedeCertificar && item("📜 Emitir certificado", ()=>setCertPaciente(p))}

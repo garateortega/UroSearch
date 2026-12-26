@@ -81,3 +81,13 @@ export function UroDialogHost() {
   );
 }
 
+// ─── Aviso de privacidad donde se sube una foto que lee la IA ───
+// La foto viaja completa: a diferencia del chat, no se le pueden ocultar los
+// datos del paciente antes de enviarla. Solo avisa; no bloquea nada.
+export function AvisoFotoIA({ style }) {
+  return (
+    <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)", lineHeight: 1.4, marginBottom: 10, ...style }}>
+      🔒 Si puedes, tapa el nombre, RUT y ficha: la foto se envía completa al servicio de IA. Podrás escribirlos después.
+    </div>
+  );
+}

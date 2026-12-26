@@ -15,7 +15,7 @@ import {
   listarCompanerosEquipo, agregarLogbookACompanero,
 } from "./logbook";
 import { supabase } from "./supabase";
-import { uroToast, uroConfirm } from "./ui";
+import { uroToast, uroConfirm, AvisoFotoIA } from "./ui";
 import { proponerDesdeCirugia } from "./cateteres";
 import { mirarApertura, tomarApertura } from "./navegacion";
 import { PACK_POR_DEFECTO } from "./packs";
@@ -1986,6 +1986,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                   <div style={{ fontSize: 30, marginBottom: 6 }}>📷</div>
                   <div style={{ fontSize: 14, fontWeight: 600, color: "var(--texto)", marginBottom: 4 }}>Fotografía o sube los {T.protocolos}</div>
                   <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-ter)", marginBottom: 10 }}>La IA extrae los datos automáticamente (hasta 6 imágenes por lote).</div>
+                  <AvisoFotoIA />
                   {/* Toggle: cada foto es una cirugía distinta, o todas son la misma */}
                   <div style={{ display: "flex", gap: 6, justifyContent: "center", marginBottom: 10, flexWrap: "wrap" }}>
                     {[["distintas", `📸 Cada foto = ${T.una} ${T.reg1}`], ["misma", `📄 Varias fotos = ${T.misma} ${T.reg1}`]].map(([id, label]) => {

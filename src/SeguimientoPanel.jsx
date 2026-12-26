@@ -6,7 +6,7 @@
 // Catéteres es una sección más.
 // ============================================================
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { uroToast, uroConfirm } from "./ui";
+import { uroToast, uroConfirm, AvisoFotoIA } from "./ui";
 import { Simbolo, SIMBOLOS } from "./simbolos";
 import CateteresPanel, { AvisoCateter } from "./CateteresPanel";
 import { listarCateteres, estadoCateter, mismoPaciente } from "./cateteres";
@@ -360,6 +360,7 @@ function VistaSeccion({ seccion, pacientes, soloLectura, avisoActivo, avisosDisp
                   {[["Tomar foto del documento", () => onFoto("camara")], ["Desde galería o archivo", () => onFoto("galeria")], ["Escribir a mano", onAgregar]].map(([t, fn]) => (
                     <button key={t} type="button" role="menuitem" onClick={() => { setMenu(false); fn(); }} style={{ textAlign: "left", padding: "9px 11px", fontSize: "var(--fs-1)", background: "none", border: "none", color: "var(--texto)", borderRadius: 6, cursor: "pointer" }}>{t}</button>
                   ))}
+                  <AvisoFotoIA style={{ maxWidth: 230, padding: "0 10px", margin: "4px 0 6px" }} />
                   <div style={{ ...nota, padding: "4px 11px 6px", color: "var(--texto-ter)" }}>Si la foto es de un paciente que ya está en la sección, se registra como control.</div>
                 </div>
               </>

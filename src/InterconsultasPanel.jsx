@@ -6,6 +6,7 @@
 // ============================================================
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { supabase } from "./supabase";
+import { AvisoFotoIA } from "./ui";
 
 const VACIA = {
   fecha: new Date().toISOString().slice(0, 10),
@@ -393,6 +394,7 @@ export default function InterconsultasPanel({ currentUser, contexto = "personal"
                 <div style={{ fontSize: 28, marginBottom: 6 }}>📄</div>
                 <div style={{ fontSize: 14, fontWeight: 600, color: "var(--texto)", marginBottom: 4 }}>Archiva una interconsulta</div>
                 <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-ter)", marginBottom: 10 }}>Fotografíala o súbela: la IA lee el contenido y completa los campos para que solo revises.</div>
+                <AvisoFotoIA />
                 <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
                   <button onClick={() => inputCamaraRef.current?.click()} style={btnPrim}>📸 Tomar foto</button>
                   <button onClick={() => inputGaleriaRef.current?.click()} style={btnSec}>🖼 Galería / archivos</button>
