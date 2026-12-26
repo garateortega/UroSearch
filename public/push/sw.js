@@ -1,5 +1,5 @@
 // ============================================================
-// UroSearch — Service Worker de notificaciones push
+// Service Worker de notificaciones push — nombre e íconos según la marca (/push/marca.js)
 // Ubicación: public/push/sw.js (se sirve como /push/sw.js, scope /push/)
 //
 // Este archivo decide CÓMO se ve la notificación en el celular. El ícono
@@ -20,19 +20,36 @@
 // campana genérica de Android en vez de la cara de Uros).
 // v2.2.0 — mismo orden que en push.js, para que la notificación de prueba y
 // la real usen exactamente el mismo archivo.
-const CANDIDATOS_ICONO = [
-  "/uros/cabeza-192.png",
-  "/uros/cabeza.png",
-  "/uros/cabeza-192.webp",
-  "/uros/cabeza.webp",
-  "/icons/icon-192.png",
-];
-const CANDIDATOS_BADGE = [
-  "/uros/cabeza-badge-72.png",
-  "/icons/badge-72.png",
-  "/uros/cabeza-72.png",
-  "/uros/cabeza.png",
-];
+// Marca del sitio: nombre e íconos. /push/marca.js lo pone cada sitio
+// (public/push/marca.js en UroSearch, marcas/<marca>/push/marca.js en las
+// demás). Si no carga, quedan los de UroSearch de siempre.
+const MARCA_UROSEARCH = {
+  nombre: "UroSearch",
+  asistente: "Uros",
+  reemplazarTextos: false,
+  iconos: [
+    "/uros/cabeza-192.png",
+    "/uros/cabeza.png",
+    "/uros/cabeza-192.webp",
+    "/uros/cabeza.webp",
+    "/icons/icon-192.png",
+  ],
+  badges: [
+    "/uros/cabeza-badge-72.png",
+    "/icons/badge-72.png",
+    "/uros/cabeza-72.png",
+    "/uros/cabeza.png",
+  ],
+};
+try { importScripts("/push/marca.js"); } catch (e) { /* sin archivo de marca: UroSearch */ }
+const MARCA = self.MARCA_PUSH || MARCA_UROSEARCH;
+const CANDIDATOS_ICONO = MARCA.iconos;
+const CANDIDATOS_BADGE = MARCA.badges;
+
+// Los textos que arma el servidor nombran a UroSearch y a Uros. En otra
+// marca se cambian por su nombre; en UroSearch quedan tal cual.
+const adaptarTexto = (t) => (!MARCA.reemplazarTextos || !t) ? t
+  : String(t).replace(/UroSearch™?/g, MARCA.nombre).replace(/\bUros\b/g, MARCA.asistente);
 
 // Se resuelve una sola vez por ciclo de vida del SW y se recuerda.
 let iconoResuelto = null;
@@ -69,16 +86,16 @@ self.addEventListener("push", (event) => {
   // El payload lo manda la edge function "enviar-push". Toleramos JSON o texto plano.
   let data = {};
   try { data = event.data ? event.data.json() : {}; }
-  catch { data = { title: "UroSearch", body: event.data ? event.data.text() : "" }; }
+  catch { data = { title: MARCA.nombre, body: event.data ? event.data.text() : "" }; }
 
-  const titulo = data.title || "UroSearch";
+  const titulo = adaptarTexto(data.title || MARCA.nombre);
 
   event.waitUntil((async () => {
     iconoResuelto = await primeroQueExista(CANDIDATOS_ICONO, iconoResuelto);
     badgeResuelto = await primeroQueExista(CANDIDATOS_BADGE, badgeResuelto);
 
     const opciones = {
-      body: data.body || "",
+      body: adaptarTexto(data.body || ""),
       icon: iconoResuelto || undefined, // ← la cara de Uros (si el archivo existe)
       badge: badgeResuelto || undefined, // ← la silueta de Uros
       vibrate: data.vibrate || [60, 40, 60],

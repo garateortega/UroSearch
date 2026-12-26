@@ -1,5 +1,5 @@
 // ============================================================
-// UroSearch — Notificaciones push en el celular (cliente)
+// Notificaciones push en el celular (cliente) — nombre e íconos según la marca
 // Ubicación: src/push.js
 //
 // Registra el service worker, pide permiso y guarda la suscripción en
@@ -7,6 +7,7 @@
 // un trigger cuando se inserta una fila en `notificaciones`.
 // ============================================================
 import { supabase } from "./supabase";
+import { MARCA } from "./marca";   // Camvebra · paso 4b: nombre e íconos de cada sitio
 
 const VAPID_PUBLICA = import.meta.env.VITE_VAPID_PUBLIC_KEY;
 
@@ -67,7 +68,7 @@ function esperarActivo(reg, ms = 10000) {
 export async function activarPush(userId) {
   if (!pushSoportado()) return { ok: false, error: "Este navegador no soporta notificaciones push." };
   if (esIOS() && !estaInstalada()) {
-    return { ok: false, error: "En iPhone primero debes agregar UroSearch a la pantalla de inicio (Compartir → Agregar a inicio) y abrirla desde ahí." };
+    return { ok: false, error: `En iPhone primero debes agregar ${MARCA.nombre} a la pantalla de inicio (Compartir → Agregar a inicio) y abrirla desde ahí.` };
   }
   if (!VAPID_PUBLICA) return { ok: false, error: "Falta configurar VITE_VAPID_PUBLIC_KEY." };
 
@@ -133,20 +134,10 @@ export async function pushActivo() {
 // El ícono de la notificación NO puede apuntar a un archivo inexistente: si
 // falla, Windows/Android muestran su campana genérica y no hay aviso de error.
 // Por eso se prueban varios nombres y se usa el primero que exista de verdad.
-// Deben ser los MISMOS candidatos (y en el mismo orden) que en /push/sw.js.
-const CANDIDATOS_ICONO = [
-  "/uros/cabeza-192.png",
-  "/uros/cabeza.png",
-  "/uros/cabeza-192.webp",
-  "/uros/cabeza.webp",
-  "/icons/icon-192.png",
-];
-const CANDIDATOS_BADGE = [
-  "/uros/cabeza-badge-72.png",
-  "/uros/cabeza-72.png",
-  "/uros/cabeza.png",
-  "/icons/badge-72.png",
-];
+// Deben ser los MISMOS candidatos que lee /push/sw.js (de /push/marca.js);
+// cada marca los define en src/marca.js.
+const CANDIDATOS_ICONO = MARCA.push.iconos;
+const CANDIDATOS_BADGE = MARCA.push.badges;
 
 async function existe(url) {
   try {
@@ -187,11 +178,13 @@ export async function probarPush() {
   const icon = await primeroQueExista(CANDIDATOS_ICONO);
   const badge = await primeroQueExista(CANDIDATOS_BADGE);
   if (!icon) {
-    return { ok: false, error: "No se encontró ninguna imagen de la cara de Uros en el sitio (busqué en /uros/). Sube el archivo a public/uros/ para que la notificación no salga con el ícono genérico." };
+    return { ok: false, error: MARCA.mascota
+      ? "No se encontró ninguna imagen de la cara de Uros en el sitio (busqué en /uros/). Sube el archivo a public/uros/ para que la notificación no salga con el ícono genérico."
+      : `No se encontró el ícono de ${MARCA.nombre} en el sitio (busqué ${CANDIDATOS_ICONO.join(", ")}).` };
   }
-  await reg.showNotification("UroSearch", {
+  await reg.showNotification(MARCA.nombre, {
     body: "Las notificaciones están funcionando en este dispositivo.",
-    icon,                       // imagen grande: SOLO la cara de Uros
+    icon,                       // imagen grande: la cara de Uros (UroSearch) o el ícono de la marca
     badge: badge || undefined,  // ícono chico monocromo (silueta de la cara)
     vibrate: [60, 40, 60],
   });

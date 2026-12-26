@@ -31,6 +31,11 @@ const MARCAS = {
     css: "",
     pack: "urologia",
     packFijo: "urologia",  // urosearch.com es de urología: todos usan ese pack
+    // Íconos de las notificaciones (los mismos que /push/marca.js de este sitio).
+    push: {
+      iconos: ["/uros/cabeza-192.png", "/uros/cabeza.png", "/uros/cabeza-192.webp", "/uros/cabeza.webp", "/icons/icon-192.png"],
+      badges: ["/uros/cabeza-badge-72.png", "/uros/cabeza-72.png", "/uros/cabeza.png", "/icons/badge-72.png"],
+    },
     especialidades: ["Urología", "Medicina General", "Cirugía", "Nefrología", "Trasplantología", "Residente Urología", "Interno", "Otro"],
   },
   camvebra: {
@@ -62,6 +67,8 @@ const MARCAS = {
   --borde: #2c4a47; --texto: #dcf2ee; --texto-sec: #9fd0c8; --texto-ter: #6f9e98;
 }`,
     pack: "general",
+    // Íconos de las notificaciones (los mismos que marcas/camvebra/push/marca.js).
+    push: { iconos: ["/icon-192.png"], badges: ["/push/badge-96.png"] },
     especialidades: [
       "Anestesiología", "Cirugía General", "Ginecología y Obstetricia", "Medicina Interna",
       "Pediatría", "Traumatología", "Urología", "Otra especialidad",
