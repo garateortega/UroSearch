@@ -289,6 +289,11 @@ const AREAS: [RegExp, string, string][] = [
   [/radiol|imagenol/, "RadioSearch", "Radiología"],
   [/medicina interna|internista/, "MediSearch", "Medicina Interna"],
 ];
+// Nombre del asistente en las especialidades con mascota (los mismos de src/mascotas.js).
+// Sin fila aquí, se presenta con el nombre de la especialidad ("PediSearch").
+const ASISTENTES: Record<string, string> = {
+  GineSearch: "Giny", NeuroSearch: "Neury", OftalmoSearch: "Ofty", CardioSearch: "Cardy",
+};
 // `sitio` es el nombre que muestra la app. Solo se compara con "SurgicSearch", que
 // es de cirugía para todos, diga lo que diga el perfil; nunca entra al prompt.
 function especialidadDe(texto: unknown, sitio?: unknown): Especialidad {
@@ -296,7 +301,7 @@ function especialidadDe(texto: unknown, sitio?: unknown): Especialidad {
   const t = sinTildes(String(texto || ""));
   const a = AREAS.find(([patron]) => patron.test(t));
   if (a?.[1] === "SurgicSearch") return SURGY;
-  return a ? { nombre: a[1], area: a[2], esUrologia: a[2] === "Urología" } : { nombre: "Camvebra", area: "", esUrologia: false };
+  return a ? { nombre: ASISTENTES[a[1]] || a[1], area: a[2], esUrologia: a[2] === "Urología" } : { nombre: "Camvebra", area: "", esUrologia: false };
 }
 
 // La app reconoce las respuestas generales por este comienzo (App.jsx).

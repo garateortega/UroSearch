@@ -69,7 +69,7 @@ export function aplicarIdentidad(especialidad) {
     const area = idt.area.toLowerCase();
     const mascota = MASCOTAS[idt.id];   // sin mascota propia se muestra el logo
     Object.assign(MARCA, {
-      nombre: idt.nombre, tm: idt.tm, asistente: mascota ? mascota.nombre : idt.nombre,
+      nombre: idt.nombre, tm: idt.tm, asistente: mascota?.nombre || idt.nombre,
       mascota: !!mascota,
       mascotaCarpeta: mascota ? `mascotas/${idt.id}/` : null,
       mascotaPoses: mascota ? mascota.poses : null,
