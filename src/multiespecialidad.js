@@ -51,3 +51,19 @@ export function datosEspecialidad(perfil) {
   const activa = perfil?.especialidad_activa;
   return { especialidad: especialidades.includes(activa) ? activa : principal, especialidadPrincipal: principal, especialidades };
 }
+
+// ─── Logbook por especialidad ───
+// Un registro sin especialidad, o de una que la persona ya no tiene, cuenta en
+// la principal: así ninguno queda invisible.
+export function especialidadRegistro(registro, usuario) {
+  const mias = (usuario?.especialidades || []).map(claveEspecialidad);
+  return registro?.especialidad && mias.includes(registro.especialidad) ? registro.especialidad : claveEspecialidad(usuario?.especialidadPrincipal);
+}
+export const variasEspecialidades = (usuario) => VARIAS_ESPECIALIDADES && (usuario?.especialidades || []).length > 1;
+
+// Con una sola especialidad devuelve la misma lista, sin filtrar.
+export function registrosDeLaActiva(registros, usuario) {
+  if (!variasEspecialidades(usuario)) return registros;
+  const activa = claveEspecialidad(usuario.especialidad);
+  return registros.filter((r) => especialidadRegistro(r, usuario) === activa);
+}

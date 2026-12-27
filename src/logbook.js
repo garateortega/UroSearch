@@ -24,7 +24,8 @@ export async function listarLogbook(userId) {
 // columna; en ese caso se quita y se reintenta, para que la app siga
 // funcionando (solo se pierde ese dato hasta ejecutar el SQL).
 // `extra` guarda los campos propios de cada especialidad (paso 5 de Camvebra).
-const COLUMNAS_OPCIONALES = ["momento_complicacion", "extra"];
+// `especialidad` separa el logbook de quien tiene más de una (Camvebra).
+const COLUMNAS_OPCIONALES = ["momento_complicacion", "extra", "especialidad"];
 
 function columnaFaltante(mensaje) {
   const m = (mensaje || "").toLowerCase();

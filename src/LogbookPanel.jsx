@@ -20,6 +20,7 @@ import { proponerDesdeCirugia } from "./cateteres";
 import { mirarApertura, tomarApertura } from "./navegacion";
 import { PACK_POR_DEFECTO } from "./packs";
 import { MARCA } from "./marca";
+import { VARIAS_ESPECIALIDADES, claveEspecialidad, especialidadRegistro, registrosDeLaActiva, variasEspecialidades } from "./multiespecialidad";
 
 // Token para la Edge Function de IA: usa la sesión del usuario (la función
 // valida que el usuario exista y esté aprobado antes de llamar a Anthropic).
@@ -782,7 +783,12 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
   const LABEL_MOMENTO = { intraoperatoria: MOM.intraoperatoria.etiqueta, postoperatoria: MOM.postoperatoria.etiqueta, ambas: MOM.ambas.etiqueta };
   const etiquetaEvento = (r) => etiquetaEventoDe(r, MOM);
   const registroVacio = () => registroVacioDe(L);
-  const [registros, setRegistros] = useState([]);
+  // `todosRegistros` es el logbook completo; `registros`, los de la especialidad
+  // activa. Con una sola especialidad son la misma lista.
+  const [todosRegistros, setRegistros] = useState([]);
+  const registros = useMemo(() => registrosDeLaActiva(todosRegistros, currentUser), [todosRegistros, currentUser]);
+  const separaEsp = variasEspecialidades(currentUser);
+  const nOtrasEsp = todosRegistros.length - registros.length;
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
   const [compartirOpen, setCompartirOpen] = useState(false); // modal "compartir"
@@ -1079,17 +1085,22 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
     // Campos propios del pack, en la columna `extra`. Sin campos propios no se envía.
     if (L.camposExtra.length) datos.extra = Object.fromEntries(L.camposExtra.map((c) => [c.id, reg.extra?.[c.id] ?? ""]).filter(([, v]) => v !== ""));
 
+    // A qué especialidad pertenece. Va aparte de `datos`: al compañero que
+    // participó no se le copia, porque la suya puede ser otra.
+    const miEsp = !VARIAS_ESPECIALIDADES || (editId && !separaEsp) ? {} : { especialidad: reg.especialidad || claveEspecialidad(currentUser?.especialidad) };
+
     let result;
     if (editId) {
-      result = await actualizarRegistroLogbook(editId, datos);
+      result = await actualizarRegistroLogbook(editId, { ...datos, ...miEsp });
       if (result.ok) setRegistros((prev) => prev.map((r) => (r.id === editId ? result.registro : r)));
     } else {
-      result = await crearRegistroLogbook({ ...datos, user_id: currentUser.id, foto_path });
+      result = await crearRegistroLogbook({ ...datos, ...miEsp, user_id: currentUser.id, foto_path });
       if (result?.ok) window.dispatchEvent(new CustomEvent("uro-evento", { detail: { evento: "cirugia_registrada", detalle: { lugar: datos.lugar || "pabellon", rol: datos.rol, con_foto: !!foto_path } } }));
       if (result.ok) setRegistros((prev) => [result.registro, ...prev].sort((a, b) => (b.fecha || "").localeCompare(a.fecha || "")));
     }
     setGuardando(false);
     if (!result.ok) { setError(result.error); return false; }
+    if (separaEsp && miEsp.especialidad && result.registro?.especialidad !== miEsp.especialidad) uroToast("⚠️ El registro se guardó, pero sin separar por especialidad: falta correr el SQL del logbook en Supabase.");
     // Si hay un paciente hospitalizado con nombre coincidente (sin tildes), le
     // adjunta el protocolo TRANSCRITO completo como evolución tipo "protocolo".
     // Desde la ficha se abre con "📄 Ver protocolo". Al editar el registro, la
@@ -1429,6 +1440,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       detalles_complicacion: r.detalles_complicacion || "",
       observaciones: r.observaciones || "",
       extra: r.extra || {},
+      ...(separaEsp ? { especialidad: especialidadRegistro(r, currentUser) } : {}),
     });
     setError("");
     setVista("nueva");
@@ -1961,6 +1973,13 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       <div style={{ maxWidth: 820, margin: "0 auto", padding: "14px 12px 40px" }}>
       {error && <div style={{ padding: "9px 12px", marginBottom: 10, fontSize: "var(--fs-2)", background: "var(--peligro-bg)", border: "1px solid var(--peligro)", borderRadius: 8, color: "var(--peligro)" }}>{error}</div>}
 
+      {separaEsp && vista !== "nueva" && !cargando && (
+        <div style={{ padding: "8px 12px", marginBottom: 10, fontSize: "var(--fs-1)", background: "var(--fondo-suave)", border: "0.5px solid var(--borde)", borderRadius: 8, color: "var(--texto-sec)", lineHeight: 1.45 }}>
+          <b style={{ color: "var(--texto)" }}>{currentUser.especialidad}: {registros.length}</b>
+          {nOtrasEsp > 0 ? ` · En tus otras especialidades: ${nOtrasEsp}. Para verlos, cambia en «Trabajar como», en el menú de tu cuenta.` : ""}
+        </div>
+      )}
+
       {/* ============ VISTA: NUEVA / EDITAR ============ */}
       {vista === "nueva" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -2078,6 +2097,11 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
               </div>
             )}
             <div style={{ gridColumn: "1 / -1" }}>{campo("Nombre de intervención", <input style={inp} value={reg.intervencion} onChange={(e) => set("intervencion", e.target.value)} placeholder="Se autocompleta con el procedimiento; puedes cambiarlo" />)}</div>
+            {separaEsp && campo("Especialidad", (
+              <select style={inp} value={reg.especialidad || claveEspecialidad(currentUser.especialidad) || ""} onChange={(e) => set("especialidad", e.target.value)}>
+                {currentUser.especialidades.map((e) => <option key={e} value={claveEspecialidad(e) || ""}>{e}</option>)}
+              </select>
+            ))}
             {campo("Categoría", (
               <select style={inp} value={reg.categoria} onChange={(e) => set("categoria", e.target.value)}>
                 <option value="">—</option>
