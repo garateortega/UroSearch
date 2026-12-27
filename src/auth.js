@@ -95,8 +95,9 @@ export function normalizarRut(rut) {
  * Inicia sesión con correo O RUT (más contraseña).
  * - Si el identificador contiene "@", se trata como correo y entra directo.
  * - Si no, se asume RUT: se resuelve el correo de inicio de sesión asociado
- *   mediante la función RPC `email_por_rut` (SECURITY DEFINER en Supabase) y
- *   luego se inicia sesión con ese correo.
+ *   mediante la función RPC `entrar_con_rut`, que solo lo entrega si la
+ *   contraseña es correcta (supabase/entrar-con-rut.sql), y luego se inicia
+ *   sesión con ese correo.
  *
  * Acepta `identificador` (correo o RUT) y, por compatibilidad, también `correo`.
  * @returns { ok: true, user } | { ok: false, error: string }
@@ -109,12 +110,21 @@ export async function login({ identificador, correo, password }) {
     // Si NO parece un correo, se asume RUT y se busca el correo asociado.
     if (!email.includes('@')) {
       const rut = normalizarRut(email);
-      const { data: correoRut, error: rpcError } = await supabase.rpc('email_por_rut', { p_rut: rut });
-      if (rpcError) {
+      const { data: r, error: rpcError } = await supabase.rpc('entrar_con_rut', { p_rut: rut, p_clave: password });
+      let correoRut = r?.correo;
+      if (rpcError?.code === 'PGRST202') {
+        // Falta correr entrar-con-rut.sql: por ahora, la función anterior.
+        const anterior = await supabase.rpc('email_por_rut', { p_rut: rut });
+        if (anterior.error) return { ok: false, error: 'No se pudo verificar el RUT. Intenta con tu correo.' };
+        correoRut = anterior.data;
+      } else if (rpcError) {
         return { ok: false, error: 'No se pudo verificar el RUT. Intenta con tu correo.' };
       }
+      if (r?.motivo === 'espera') {
+        return { ok: false, error: 'Demasiados intentos con ese RUT. Espera 15 minutos o entra con tu correo.' };
+      }
       if (!correoRut) {
-        return { ok: false, error: 'No hay ninguna cuenta con ese RUT. Regístralo en “Mi perfil” o inicia sesión con tu correo.' };
+        return { ok: false, error: 'RUT o contraseña incorrectos. Si no has guardado tu RUT en “Mi perfil”, entra con tu correo.' };
       }
       email = correoRut;
     }
