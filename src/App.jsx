@@ -42,6 +42,8 @@ import { encolar, procesarCola, pendientesCount } from "./offlineQueue";
 import { MARCA, svgLogoCamvebra } from "./marca";   // Camvebra · paso 1: nombre, logo y colores según el sitio
 import { packDelUsuario, fijarUsuarioActivo, esp } from "./packs";   // Camvebra · pasos 2 y 3: especialidad del usuario y su logbook
 import { aplicarIdentidad } from "./identidades";   // Camvebra · paso 4c: nombre, ícono y colores de la especialidad
+import { puedeEditarPaciente } from "./multiespecialidad";   // Camvebra: grupos con varias especialidades
+import { MultiespecialidadEquipo, EtiquetaEspecialidad, EspecialidadesACargo, NotaInterconsulta } from "./GruposMultiespecialidad";
 import { AnunciosAdmin, ultimoAnuncioPara } from "./anunciosCamvebra";   // Camvebra: anuncios por especialidad
 
 // ============================================================
@@ -9793,7 +9795,7 @@ function EquiposPanel({ equipos, setEquipos, invitacionesPendientes, setInvitaci
                     {m.user_id === seleccionado.dueno_id && <span style={{fontSize:9,marginLeft:6,padding:"1px 6px",background:"var(--primario)",color:"var(--texto-inv)",borderRadius:4}}>DUEÑO</span>}
                     {m.user_id === currentUser.id && <span style={{fontSize:9,marginLeft:6,padding:"1px 6px",background:"var(--exito)",color:"var(--texto-inv)",borderRadius:4}}>TÚ</span>}
                   </div>
-                  <div style={{fontSize:"var(--fs-xs)",color:"var(--texto-ter)"}}>{perfil?.correo}</div>
+                  <div style={{fontSize:"var(--fs-xs)",color:"var(--texto-ter)"}}>{perfil?.correo}{seleccionado.multiespecialidad && perfil?.especialidad ? ` · ${perfil.especialidad}` : ""}</div>
                 </div>
                 {esDueño && m.user_id !== currentUser.id && (
                   <button onClick={()=>expulsar(m.user_id)} style={{padding:"4px 10px",fontSize:"var(--fs-0)",background:"var(--superficie)",color:"var(--peligro)",border:"0.5px solid var(--peligro-borde)",borderRadius:6,cursor:"pointer"}}>Expulsar</button>
@@ -9829,6 +9831,14 @@ function EquiposPanel({ equipos, setEquipos, invitacionesPendientes, setInvitaci
               </div>
             )}
           </div>
+        )}
+
+        {/* Varias especialidades en el mismo equipo. En urosearch.com no se ofrece. */}
+        {MARCA.packFijo !== "urologia" && (
+          <MultiespecialidadEquipo equipo={seleccionado} esDueno={esDueño} confirmar={uroConfirm} avisar={uroToast} onCambio={(v)=>{
+            setSeleccionado((e)=>({...e,multiespecialidad:v}));
+            recargarEquipos();
+          }} />
         )}
 
         {/* Membrete de los documentos: el encabezado con que salen los PDF del
@@ -13853,6 +13863,9 @@ function AmbitoPacienteModal({ paciente, contexto, equipos = [], currentUser, on
 
         {enEquipo ? (
           <>
+            {equipos.find((e) => e.id === contexto)?.multiespecialidad && miembros.length > 0 && (
+              <EspecialidadesACargo paciente={paciente} miembros={miembros} onListo={onListo} avisar={uroToast} />
+            )}
             <div style={{ fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--texto)", marginBottom: 6 }}>🔒 Quién lo ve dentro del equipo</div>
             <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", lineHeight: 1.45, marginBottom: 10 }}>
               Sin nadie marcado, lo ve todo el equipo. Al marcar médicos, solo ellos y quien lo creó lo verán.
@@ -14126,6 +14139,8 @@ const [formCirugia, setFormCirugia] = useState(null); // {fecha, nombre} cuando 
 const [miembrosEquipo, setMiembrosEquipo] = useState([]);
   const esEquipo = contexto !== "personal";
   const equipoActual = esEquipo ? equipos.find(e => e.id === contexto) : null;
+  // Grupo multiespecialidad: los pacientes de otra especialidad solo se observan.
+  const puedeEditar = (p) => puedeEditarPaciente(p, equipoActual, currentUser);
 
   // Cargar pacientes según contexto
   const cargarPacientes = async () => {
@@ -14487,7 +14502,7 @@ const cargarMiembrosEquipo = async () => {
   const longPressDistRef = useRef(false);
   const pressTimerDist = useRef(null);
   const pressPosDist = useRef(null);
-  const gestosRedistribuir = (p) => soloLectura ? {} : ({
+  const gestosRedistribuir = (p) => soloLectura || !puedeEditar(p) ? {} : ({
     onPointerDown: (e) => { pressPosDist.current = { x: e.clientX, y: e.clientY }; longPressDistRef.current = false; clearTimeout(pressTimerDist.current); pressTimerDist.current = setTimeout(() => { longPressDistRef.current = true; try { navigator.vibrate?.(20); } catch {} setRedistribuirPac(p); }, 500); },
     onPointerMove: (e) => { if (pressPosDist.current && (Math.abs(e.clientX - pressPosDist.current.x) > 10 || Math.abs(e.clientY - pressPosDist.current.y) > 10)) clearTimeout(pressTimerDist.current); },
     onPointerUp: () => clearTimeout(pressTimerDist.current),
@@ -14504,6 +14519,7 @@ const cargarMiembrosEquipo = async () => {
       return prev.map(x => ordenMap[x.id] !== undefined ? { ...x, orden: ordenMap[x.id] } : x);
     });
     for (let idx = 0; idx < ordenados.length; idx++) {
+      if (!puedeEditar(ordenados[idx])) continue;
       try { await actualizarPaciente(ordenados[idx].id, { orden: idx }); } catch {}
     }
   };
@@ -14529,7 +14545,7 @@ const cargarMiembrosEquipo = async () => {
     [col[i], col[j]] = [col[j], col[i]];
     const nuevo = {}; col.forEach((x, idx) => { nuevo[x.id] = idx; });
     setPacientes(prev => prev.map(x => nuevo[x.id] !== undefined ? { ...x, orden: nuevo[x.id] } : x));
-    await Promise.all(col.map((x, idx) => actualizarPaciente(x.id, { orden: idx })));
+    await Promise.all(col.map((x, idx) => (puedeEditar(x) ? actualizarPaciente(x.id, { orden: idx }) : null)));
   };
   const dragPacRef = useRef(null);
   const overRef = useRef(null);
@@ -14537,7 +14553,7 @@ const cargarMiembrosEquipo = async () => {
   const [dragPos, setDragPos] = useState(null); // clon flotante {x,y}
   const [gapId, setGapId] = useState(null);      // tarjeta ante la que se insertará
   const iniciarDragPac = (e, p) => {
-    if (soloLectura) return;
+    if (soloLectura || !puedeEditar(p)) return;
     e.stopPropagation();
     const startX = e.clientX, startY = e.clientY;
     let activo = false, autoDir = 0, scEl = null, rafId = 0;
@@ -14590,7 +14606,8 @@ const cargarMiembrosEquipo = async () => {
       const ord = {}; col.forEach((id, i) => { ord[id] = i; });
       const cambioServ = destServ !== dp.servicio && servicioSinCama(destServ) ? { servicio: destServ, cama: "" } : { servicio: destServ };
       setPacientes(prev => prev.map(x => x.id === dp.id ? { ...x, ...cambioServ, orden: ord[x.id] } : (ord[x.id] !== undefined ? { ...x, orden: ord[x.id] } : x)));
-      await Promise.all(col.map((id, i) => actualizarPaciente(id, id === dp.id ? { ...cambioServ, orden: i } : { orden: i })));
+      const ajenos = new Set((porServicio[destServ] || []).filter((x) => !puedeEditar(x)).map((x) => x.id));
+      await Promise.all(col.map((id, i) => ajenos.has(id) ? null : actualizarPaciente(id, id === dp.id ? { ...cambioServ, orden: i } : { orden: i })));
       // Al cambiar de servicio: hoja para ajustar cama o deshacer (sin prompt nativo).
       if (destServ !== dp.servicio) { setCamaInput(""); setMoverInfo({ pacienteId: dp.id, iniciales: dp.iniciales, servicio: destServ, prevServicio: dp.servicio, prevCama: dp.cama, sinCama: servicioSinCama(destServ) }); }
     };
@@ -14984,6 +15001,7 @@ const guardarEdicion = async () => {
 };
 const asignarEncargados = async (pacienteId, nuevosEncargados) => {
   const paciente = pacientes.find(p => p.id === pacienteId);
+  if (paciente && !puedeEditar(paciente)) return uroToast("Este paciente está a cargo de otra especialidad: solo puedes observarlo.");
   const previos = Array.isArray(paciente?.encargados) ? paciente.encargados : [];
   const result = await actualizarPaciente(pacienteId, { encargados: nuevosEncargados });
   if (!result.ok) return uroToast("Error: " + result.error);
@@ -15855,10 +15873,12 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
 
   if (vista === "ficha" && seleccionado) {
     const esCreador = seleccionado.medico_id === currentUser.id;
+    const ajeno = !puedeEditar(seleccionado);        // de otra especialidad: solo se observa
+    const noEdita = soloLectura || ajeno;
     return (
       <div style={{padding:"16px", paddingBottom:"calc(110px + env(safe-area-inset-bottom, 0px))", overflowY:"auto",display:"flex",flexDirection:"column"}}>
         {toastEstadoEl}
-        {seleccionado.estado === "alta" && !soloLectura && (
+        {seleccionado.estado === "alta" && !noEdita && (
           <button onClick={() => cambiarEstado(seleccionado, "activo")} style={{marginBottom:12,width:"100%",padding:"11px",fontSize:"var(--fs-2)",fontWeight:700,background:"var(--primario)",color:"var(--texto-inv)",border:"none",borderRadius:9,cursor:"pointer"}}>
             🏥 Re-hospitalizar a {seleccionado.iniciales}
           </button>
@@ -15868,9 +15888,16 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
         {plantillasAbierto && <PlantillasExamenesModal paciente={seleccionado} currentUser={currentUser} onGuardado={async()=>{ const r = await listarExamenes(seleccionado.id); if (r.ok) setExamenes(sinDuplicadosPorId(r.examenes.map(normalizarExamen))); }} onClose={()=>setPlantillasAbierto(false)} />}
         <button onClick={()=>{setVista("lista");setSeleccionado(null);}} style={{background:"none",border:"none",color:"var(--texto-sec)",fontSize:"var(--fs-2)",cursor:"pointer",marginBottom:10,padding:0}}>← Volver a la lista</button>
 
+       {ajeno && <NotaInterconsulta key={seleccionado.id} paciente={seleccionado} currentUser={currentUser} puedeEscribir={!soloLectura} avisar={uroToast} onGuardada={(ev)=>{
+         setEvoluciones(prev => [ev, ...prev]);
+         uroToast("✓ Nota de interconsulta guardada");
+         const avisar = new Set([seleccionado.medico_id, ...(Array.isArray(seleccionado.encargados) ? seleccionado.encargados : [])]);
+         avisar.forEach(id => { if (id && id !== currentUser.id) crearNotificacion(id, `Nueva nota de interconsulta: ${seleccionado.iniciales}${camaNota(seleccionado)} — por ${currentUser.nombre}`, "paciente", { tab: "hospital", sub: "pacientes", contexto: seleccionado.equipo_id, paciente: seleccionado.id }); });
+       }} />}
+
        {/* Cabecera */}
 <div style={{background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"14px",marginBottom:12}}>
-  {editandoFicha ? (
+  {editandoFicha && !ajeno ? (
     <div style={{display:"flex",flexDirection:"column",gap:8}}>
       <div style={{display:"flex",gap:8}}>
         <div style={{flex:2}}>
@@ -15986,7 +16013,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
         </div>
         <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>
           <button onClick={iniciarEdicion} title="Editar paciente" aria-label="Editar paciente" style={{padding:"5px 9px",fontSize:"var(--fs-2)",lineHeight:1,background:"var(--superficie)",color:"var(--primario)",border:"0.5px solid var(--borde)",borderRadius:6,cursor:"pointer",fontWeight:500,display:"none"}}>✏️</button>
-          {!soloLectura && <button onClick={()=>setOrdenTxAbierta(true)} title="Orden de transfusión" aria-label="Orden de transfusión" style={{padding:"5px 10px",fontSize:"var(--fs-0)",background:"var(--superficie)",color:"var(--peligro)",border:"0.5px solid var(--borde)",borderRadius:6,cursor:"pointer",fontWeight:500,display:"none"}}>🩸 Transfusión</button>}
+          {!noEdita && <button onClick={()=>setOrdenTxAbierta(true)} title="Orden de transfusión" aria-label="Orden de transfusión" style={{padding:"5px 10px",fontSize:"var(--fs-0)",background:"var(--superficie)",color:"var(--peligro)",border:"0.5px solid var(--borde)",borderRadius:6,cursor:"pointer",fontWeight:500,display:"none"}}>🩸 Transfusión</button>}
           {esCreador && (
             <button onClick={()=>eliminarPacienteHandler(seleccionado)} style={{padding:"5px 10px",fontSize:"var(--fs-0)",background:"var(--superficie)",color:"var(--peligro)",border:"0.5px solid var(--peligro-borde)",borderRadius:6,cursor:"pointer"}}>🗑</button>
           )}
@@ -15996,11 +16023,11 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
       <div style={{fontSize:"var(--fs-2)",color:"var(--texto)",marginTop:8,padding:"10px 12px",background:"var(--fondo-suave)",borderRadius:6}}>
         <strong>Diagnóstico:</strong> {seleccionado.diagnostico}
       </div>
-      <AvisoSeguimiento paciente={seleccionado} currentUser={currentUser} contexto={seleccionado.equipo_id || "personal"} soloLectura={soloLectura}/>
+      <AvisoSeguimiento paciente={seleccionado} currentUser={currentUser} contexto={seleccionado.equipo_id || "personal"} soloLectura={noEdita}/>
       {/* Estado clínico */}
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginTop:6,padding:"10px 12px",background:"var(--fondo-suave)",borderRadius:6}}>
         <span style={{fontSize:"var(--fs-2)",color:"var(--texto)",fontWeight:600}}>Estado del paciente</span>
-        <select value={seleccionado.estado_clinico || ""} onChange={e=>cambiarEstadoClinico(e.target.value)} style={{fontSize:"var(--fs-2)",padding:"5px 10px",borderRadius:6,border:"0.5px solid var(--borde)",background:"var(--superficie)",color:"var(--texto)",cursor:"pointer"}}>
+        <select disabled={ajeno} value={seleccionado.estado_clinico || ""} onChange={e=>cambiarEstadoClinico(e.target.value)} style={{fontSize:"var(--fs-2)",padding:"5px 10px",borderRadius:6,border:"0.5px solid var(--borde)",background:"var(--superficie)",color:"var(--texto)",cursor:"pointer"}}>
           <option value="">Sin definir</option>
           <option value="estable">🟢 Estable</option>
           <option value="regular">🟡 Regular</option>
@@ -16011,10 +16038,10 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginTop:6,padding:"10px 12px",background:seleccionado.operado?"var(--exito-bg)":"var(--fondo-suave)",borderRadius:6,gap:10,flexWrap:"wrap"}}>
         <span style={{fontSize:"var(--fs-2)",color:"var(--texto)",fontWeight:600}}>🔪 Operado</span>
         <div style={{display:"flex",alignItems:"center",gap:10}}>
-          {seleccionado.operado && (
+          {seleccionado.operado && !ajeno && (
             <button onClick={abrirFormCirugia} style={{fontSize:"var(--fs-1)",background:"var(--exito)",color:"var(--texto-inv)",border:"none",borderRadius:6,padding:"5px 10px",cursor:"pointer",fontWeight:500}}>+ Agregar cirugía</button>
           )}
-          <button onClick={toggleOperado} style={{width:46,height:26,borderRadius:13,border:"none",cursor:"pointer",background:seleccionado.operado?"var(--exito)":"var(--borde-suave)",position:"relative",transition:"background 0.2s",padding:0}}>
+          <button onClick={toggleOperado} disabled={ajeno} style={{width:46,height:26,borderRadius:13,border:"none",cursor:"pointer",background:seleccionado.operado?"var(--exito)":"var(--borde-suave)",position:"relative",transition:"background 0.2s",padding:0}}>
             <span style={{position:"absolute",top:3,left:seleccionado.operado?23:3,width:20,height:20,borderRadius:"50%",background:"var(--superficie)",transition:"left 0.2s",boxShadow:"0 1px 2px rgba(0,0,0,0.2)"}}/>
           </button>
         </div>
@@ -16041,7 +16068,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
             return (
               <div key={idx} style={{display:"flex",alignItems:"center",justifyContent:"space-between",fontSize:"var(--fs-2)",color:"var(--texto)",padding:"3px 0",gap:8}}>
                 <span style={{minWidth:0}}><strong>Día {dia}:</strong> {cx.nombre}</span>
-                {!soloLectura && <button onClick={()=>eliminarCirugia(idx)} style={{background:"none",border:"none",color:"var(--peligro)",cursor:"pointer",fontSize:"var(--fs-2)",padding:0}}>✕</button>}
+                {!noEdita && <button onClick={()=>eliminarCirugia(idx)} style={{background:"none",border:"none",color:"var(--peligro)",cursor:"pointer",fontSize:"var(--fs-2)",padding:0}}>✕</button>}
               </div>
             );
           })}
@@ -16083,7 +16110,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
             <button onClick={toggleHistoria} disabled={editandoHistoria} style={{background:"none",border:"none",padding:0,cursor:"pointer",fontSize:"var(--fs-2)",fontWeight:600,color:"var(--texto)",display:"flex",alignItems:"center",gap:6}}>
               📖 Historia <span style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",fontWeight:400}}>{historiaColapsada && seleccionado.historia ? "▸ mostrar" : seleccionado.historia ? "▾ ocultar" : ""}</span>
             </button>
-            {!editandoHistoria && (
+            {!editandoHistoria && !ajeno && (
               <button onClick={()=>{setHistoriaDraft(seleccionado.historia||"");setEditandoHistoria(true);}} style={{padding:"4px 11px",fontSize:"var(--fs-0)",background:seleccionado.historia?"var(--superficie)":"var(--primario)",color:seleccionado.historia?"var(--primario)":"var(--texto-inv)",border:seleccionado.historia?"0.5px solid var(--borde)":"none",borderRadius:6,cursor:"pointer",fontWeight:500}}>
                 {seleccionado.historia ? "✏ Editar" : "+ Agregar Historia"}
               </button>
@@ -16113,7 +16140,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
             <div style={{display:"flex",gap:6}}>
               <button onClick={descargarEvolucionesPDF} title="Descargar evoluciones en PDF" aria-label="Descargar evoluciones en PDF" style={ST_BTN_ICO}>📄</button>
               <button onClick={imprimirEvolucionesDelDiaPDF} title="Imprimir evoluciones de hoy" aria-label="Imprimir evoluciones de hoy" style={ST_BTN_ICO}>🖨️</button>
-              {!soloLectura && <button onClick={()=>{setAbrirFormEvo(true); setTimeout(()=>formEvoRef.current?.scrollIntoView({behavior:"smooth",block:"start"}),60);}} title="Agregar evolución" aria-label="Agregar evolución" style={ST_BTN_MAS}>+</button>}
+              {!noEdita && <button onClick={()=>{setAbrirFormEvo(true); setTimeout(()=>formEvoRef.current?.scrollIntoView({behavior:"smooth",block:"start"}),60);}} title="Agregar evolución" aria-label="Agregar evolución" style={ST_BTN_MAS}>+</button>}
             </div>
           </div>
           {(() => { const ult = ultimosExamenesDe(examenes); return ult.length > 0 && (
@@ -16135,7 +16162,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
                   <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4,gap:8}}>
                     <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
                       {idx===0 && <span style={{fontSize:9,background:"var(--primario)",color:"var(--texto-inv)",padding:"1px 7px",borderRadius:8,fontWeight:600}}>MÁS RECIENTE</span>}
-                      {e.fecha_evolucion} {e.hora_evolucion?.slice(0,5)} | {e.autor?.nombre || "Anónimo"} | <span style={{color:e.tipo==="estructurada"?"var(--exito)":e.tipo==="examen"?"var(--alerta)":"var(--texto-sec)",fontWeight:e.tipo==="examen"?600:400}}>{e.tipo==="examen"?"🧪 examen":e.tipo}</span>
+                      {e.fecha_evolucion} {e.hora_evolucion?.slice(0,5)} | {e.autor?.nombre || "Anónimo"} | <span style={{color:e.tipo==="estructurada"?"var(--exito)":e.tipo==="examen"?"var(--alerta)":"var(--texto-sec)",fontWeight:e.tipo==="examen"?600:400}}>{e.tipo==="examen"?"🧪 examen":e.tipo==="interconsulta"?"🤝 interconsulta":e.tipo}</span>
                     </div>
                     <div style={{display:"flex",gap:8,flexShrink:0,alignItems:"center"}}>
                       <button onClick={()=>imprimirNota(e)} title="Imprimir / PDF" style={{background:"none",border:"none",color:"var(--primario)",cursor:"pointer",fontSize:"var(--fs-1)",padding:0}}>🖨️</button>
@@ -16169,13 +16196,13 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
 
         {/* EXÁMENES agrupados por día + anteriores colapsados */}
         <div style={{order:1.5,background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"14px",marginBottom:12}}>
-          <ImagenesPaciente paciente={seleccionado} currentUser={currentUser} soloLectura={soloLectura} />
+          <ImagenesPaciente paciente={seleccionado} currentUser={currentUser} soloLectura={noEdita} />
         </div>
 
         <div style={{order:2,background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"14px",marginBottom:12}}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
             <div style={ST_TITULO_SEC}>🧪 Exámenes</div>
-            {!soloLectura && <div style={{display:"flex",gap:6}}>
+            {!noEdita && <div style={{display:"flex",gap:6}}>
               <button onClick={()=>setPlantillasAbierto(true)} title="Plantillas de exámenes" aria-label="Plantillas de exámenes" style={ST_BTN_ICO}>📋</button>
               <button onClick={()=>setFotoExamenesAbierto(true)} title="Exámenes desde foto" aria-label="Exámenes desde foto" style={ST_BTN_ICO}>📷</button>
               <button onClick={()=>{setAbrirFormExamen(true); setTimeout(()=>formExamenRef.current?.scrollIntoView({behavior:"smooth",block:"start"}),60);}} title="Agregar examen" aria-label="Agregar examen" style={ST_BTN_MAS}>+</button>
@@ -16237,7 +16264,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
                       </div>
                       <div style={{fontSize:"var(--fs-xs)",color:"var(--texto-ter)",marginTop:2}}>{ex.autor?.nombre || "Anónimo"}</div>
                     </div>
-                    {ex.autor_id === currentUser.id && !soloLectura && (
+                    {ex.autor_id === currentUser.id && !noEdita && (
                       <div style={{display:"flex",gap:10,flexShrink:0}}>
                         <button onClick={()=>empezarEdicionExamen(ex)} title="Editar examen" style={{background:"none",border:"none",color:"var(--primario)",cursor:"pointer",fontSize:"var(--fs-1)",padding:0}}>✏️</button>
                         <button onClick={()=>eliminarEx(ex.id)} title="Eliminar examen" style={{background:"none",border:"none",color:"var(--peligro)",cursor:"pointer",fontSize:"var(--fs-1)",padding:0}}>🗑</button>
@@ -16350,7 +16377,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
         <div style={{order:6,background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"14px",marginBottom:12}}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:abrirFormPendiente||pendientesPaciente.length>0?10:0}}>
             <div style={ST_TITULO_SEC}>✅ Pendientes del paciente</div>
-            <button onClick={()=>setAbrirFormPendiente(!abrirFormPendiente)} style={{padding:"5px 12px",fontSize:"var(--fs-1)",background:abrirFormPendiente?"var(--superficie)":"var(--primario)",color:abrirFormPendiente?"var(--texto-sec)":"var(--texto-inv)",border:abrirFormPendiente?"0.5px solid var(--borde)":"none",borderRadius:6,cursor:"pointer",fontWeight:500}}>{abrirFormPendiente?"Cancelar":"+ Agregar pendiente"}</button>
+            {!ajeno && <button onClick={()=>setAbrirFormPendiente(!abrirFormPendiente)} style={{padding:"5px 12px",fontSize:"var(--fs-1)",background:abrirFormPendiente?"var(--superficie)":"var(--primario)",color:abrirFormPendiente?"var(--texto-sec)":"var(--texto-inv)",border:abrirFormPendiente?"0.5px solid var(--borde)":"none",borderRadius:6,cursor:"pointer",fontWeight:500}}>{abrirFormPendiente?"Cancelar":"+ Agregar pendiente"}</button>}
           </div>
           {abrirFormPendiente && (
           <div style={{marginBottom:pendientesPaciente.length>0?10:0}}>
@@ -17265,7 +17292,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
                       {gapId===p.id && <div style={{height:2,background:"var(--primario)",borderRadius:2,margin:"3px 0"}}/>}
                       <div data-pac-id={p.id} data-serv={servicio}
                         onClick={()=>{ if (Date.now()-arrastreRecienteRef.current < 400) return; if (longPressPacRef.current) { longPressPacRef.current = false; return; } abrirFicha(p); }}
-                        onPointerDown={(e)=>{ if (soloLectura) return; pressPosPac.current={x:e.clientX,y:e.clientY}; longPressPacRef.current=false; clearTimeout(pressTimerPac.current); pressTimerPac.current=setTimeout(()=>{ longPressPacRef.current=true; try{navigator.vibrate?.(20);}catch{} setOpcionesPaciente(p); }, 500); }}
+                        onPointerDown={(e)=>{ if (soloLectura || !puedeEditar(p)) return; pressPosPac.current={x:e.clientX,y:e.clientY}; longPressPacRef.current=false; clearTimeout(pressTimerPac.current); pressTimerPac.current=setTimeout(()=>{ longPressPacRef.current=true; try{navigator.vibrate?.(20);}catch{} setOpcionesPaciente(p); }, 500); }}
                         onPointerMove={(e)=>{ if (pressPosPac.current && (Math.abs(e.clientX-pressPosPac.current.x)>10||Math.abs(e.clientY-pressPosPac.current.y)>10)) clearTimeout(pressTimerPac.current); }}
                         onPointerUp={()=>clearTimeout(pressTimerPac.current)}
                         onPointerLeave={()=>clearTimeout(pressTimerPac.current)}
@@ -17275,13 +17302,14 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
                             {p.iniciales} <span style={{fontSize:"var(--fs-3)",fontWeight:700,color:p.sexo==="F"?"var(--chip-rosa)":"var(--primario)"}}>{p.sexo==="F"?"♀":"♂"}</span>{p.estado_clinico && <span style={{marginLeft:5,fontSize:"var(--fs-2)"}} title={p.estado_clinico}>{p.estado_clinico==="estable"?"🟢":p.estado_clinico==="regular"?"🟡":p.estado_clinico==="cuidado"?"🔴":""}</span>}{p.operado && <span style={{marginLeft:4}} title="Operado">🔪</span>}<MarcaPendientes info={pend.porPaciente[p.id]}/>
                           </div>
                           <div style={{display:"flex",alignItems:"center",gap:6}}>
-                            {!soloLectura && <div
+                            {!soloLectura && puedeEditar(p) && <div
                               onClick={(e)=>e.stopPropagation()}
                               onPointerDown={(e)=>iniciarDragPac(e,p)}
                               title="Arrastra para reordenar o cambiar de servicio" style={{cursor:"grab",fontSize:16,color:"var(--texto-ter)",padding:"0 3px",touchAction:"none",lineHeight:1,userSelect:"none"}}>⠿</div>}
                             {camaTxt(p) && <div style={{fontSize:"var(--fs-0)",fontWeight:600,color:"var(--primario)",background:"var(--chip-azul-bg)",padding:"2px 8px",borderRadius:8,whiteSpace:"nowrap"}}>{camaTxt(p)}</div>}
                           </div>
                         </div>
+                        {equipoActual?.multiespecialidad && <EtiquetaEspecialidad paciente={p} soloObserva={!puedeEditar(p)} />}
                         {p.edad != null && p.edad !== "" && <div style={{fontSize:"var(--fs-1)",fontWeight:500,color:"var(--texto-sec)",marginBottom:3}}>{p.edad} años</div>}
                         {(p.ficha_clinica || p.rut) && (
                           <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",marginBottom:3}}>
