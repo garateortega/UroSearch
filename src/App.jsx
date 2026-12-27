@@ -29,7 +29,7 @@ import LogbookPanel from "./LogbookPanel";
 import InterconsultasPanel from "./InterconsultasPanel";
 import SeguimientoPanel, { resumenSeguimientoParaIA, AvisoSeguimiento, useAlertasSeguimiento } from "./SeguimientoPanel";
 import { proponerDesdeTexto, cargarSeguimiento } from "./seguimiento";
-import { poseDisponible } from "./mascotas";   // Camvebra: mascota de cada especialidad
+import { poseDisponible, posesDePortada } from "./mascotas";   // Camvebra: mascota de cada especialidad
 import TarjetaAccion, { TarjetaApertura } from "./AccionUros";
 import { pareceOrden, prepararOrden, avisarPendientes, pareceApertura, resolverApertura } from "./acciones";
 import { usePendientesServicio, BloquePendientes, MarcaPendientes } from "./pendientes";
@@ -4975,7 +4975,7 @@ function PortadaChat({ nombre, onPregunta }) {
   }, []);
   // Y una pose de Uros al azar, para que cada entrada al chat se sienta distinta
   const pose = useMemo(() => {
-    const poses = MARCA.mascotaPoses?.filter(p => p !== "cabeza") || [
+    const poses = posesDePortada(MARCA.mascotaPoses) || [
       // base
       "hola", "hero", "explicando", "bienhecho", "pulgar", "pensativo",
       "investigando", "sorprendido", "camara", "point", "pizarra", "pabellon_serio", "pensando",
