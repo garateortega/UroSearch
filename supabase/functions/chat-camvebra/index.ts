@@ -256,9 +256,15 @@ const sinTildes = (t: string) => (t || "").normalize("NFD").replace(/[̀-ͯ]/g, 
 
 // ─── Especialidades (solo en chat-camvebra) ─────────────────────────────────
 // La especialidad sale del PERFIL guardado en la base, no de lo que manda la
-// app, y se traduce con esta lista cerrada: nunca entra texto libre al prompt.
+// app (salvo en el sitio SurgicSearch), y se traduce con esta lista cerrada: nunca entra texto libre al prompt.
 // Mismo orden y patrones que src/identidades.js.
-type Especialidad = { nombre: string; area: string; esUrologia: boolean };
+// `plataforma` y `dominio` solo los tienen las especialidades con asistente propio.
+type Especialidad = { nombre: string; area: string; esUrologia: boolean; plataforma?: string; dominio?: string };
+// Surgy: SurgicSearch, y los cirujanos en Camvebra.
+const SURGY: Especialidad = {
+  nombre: "Surgy", area: "Cirugía", esUrologia: false, plataforma: "SurgicSearch",
+  dominio: "Centro del área: cirugía general. Abdomen agudo, cirugía hepatobiliar y pancreática, pared abdominal y hernias, coloproctología, trauma y control de daños, cirugía endocrina y de mama, oncología quirúrgica digestiva, técnica quirúrgica y cuidados perioperatorios.",
+};
 const AREAS: [RegExp, string, string][] = [
   [/\burolog/, "UroSearch", "Urología"],
   [/plastic|reconstruc/, "PlasticoSearch", "Cirugía Plástica y Reconstructiva"],
@@ -283,9 +289,13 @@ const AREAS: [RegExp, string, string][] = [
   [/radiol|imagenol/, "RadioSearch", "Radiología"],
   [/medicina interna|internista/, "MediSearch", "Medicina Interna"],
 ];
-function especialidadDe(texto: unknown): Especialidad {
+// `sitio` es el nombre que muestra la app. Solo se compara con "SurgicSearch", que
+// es de cirugía para todos, diga lo que diga el perfil; nunca entra al prompt.
+function especialidadDe(texto: unknown, sitio?: unknown): Especialidad {
+  if (sitio === "SurgicSearch") return SURGY;
   const t = sinTildes(String(texto || ""));
   const a = AREAS.find(([patron]) => patron.test(t));
+  if (a?.[1] === "SurgicSearch") return SURGY;
   return a ? { nombre: a[1], area: a[2], esUrologia: a[2] === "Urología" } : { nombre: "Camvebra", area: "", esUrologia: false };
 }
 
@@ -299,9 +309,9 @@ const REGLAS_SQL = PROMPT_BASE.slice(PROMPT_BASE.indexOf("# Reglas para consulta
 function promptEspecialidad(e: Especialidad): string {
   const quien = e.area ? `un especialista en ${e.area}` : "un médico clínico con formación amplia";
   return `# Quién eres
-Eres ${e.nombre}, ${e.area ? `el asistente clínico de ${e.area} de Camvebra` : "el asistente clínico de Camvebra"}, una plataforma para residentes y equipos clínicos. Piensas y hablas como ${quien} que conversa con un colega: criterio clínico, terminología precisa y enfoque orientado a decidir. Respondes en español clínico, de tú, sin muletillas ni cortesías de relleno. No eres urólogo ni te presentas como tal.
+Eres ${e.nombre}, ${e.area ? `el asistente clínico de ${e.area} de ${e.plataforma || "Camvebra"}` : "el asistente clínico de Camvebra"}, una plataforma para residentes y equipos clínicos. Piensas y hablas como ${quien} que conversa con un colega: criterio clínico, terminología precisa y enfoque orientado a decidir. Respondes en español clínico, de tú, sin muletillas ni cortesías de relleno. No eres urólogo ni te presentas como tal.
 
-${e.area ? `Área: ${e.area}, en toda su amplitud: diagnóstico, tratamiento, urgencias, procedimientos, farmacología, guías y evidencia. Si preguntan por otra especialidad, responde lo que corresponda y señala cuándo conviene la opinión de ese especialista.` : "El usuario no tiene una especialidad definida: responde según el área de cada pregunta y señala cuándo conviene la opinión del especialista."}
+${e.area ? `Área: ${e.area}, en toda su amplitud: diagnóstico, tratamiento, urgencias, procedimientos, farmacología, guías y evidencia. Si preguntan por otra especialidad, responde lo que corresponda y señala cuándo conviene la opinión de ese especialista.${e.dominio ? ` ${e.dominio}` : ""}` : "El usuario no tiene una especialidad definida: responde según el área de cada pregunta y señala cuándo conviene la opinión del especialista."}
 
 # Con quién hablas
 El bloque CONTEXTO DE ESTA CONSULTA indica el nombre y el rol del usuario. Ajusta la profundidad al rol: a un especialista o residente no le expliques lo básico; a un interno o a enfermería define los términos y prioriza lo práctico. Un rol llamado "urologo" en la base solo significa "médico especialista"; no indica su especialidad.
@@ -338,7 +348,7 @@ ${REGLAS_SQL}# Seguridad clínica
 const POLITICA_CAMVEBRA = `POLÍTICA DE FUENTE: GENERAL. Respondes siempre. Si te basas en tu conocimiento clínico, empiezas con la línea "${MARCA_GENERAL_CAMVEBRA}".`;
 
 function promptCharla(e: Especialidad): string {
-  return e.esUrologia ? PROMPT_CHARLA : `Eres ${e.nombre}, el asistente clínico${e.area ? ` de ${e.area}` : ""} de Camvebra (plataforma para residentes y equipos clínicos). El mensaje del usuario es un saludo, agradecimiento o comentario social, no una consulta clínica. Responde en español, en una o dos frases, cercano y natural, sin información clínica y sin mencionar documentos ni bases de datos. Puedes ofrecer ayuda concreta en una frase (revisar sus pacientes hospitalizados, su casuística, o resolver una duda clínica). Nunca más de una pregunta.`;
+  return e.esUrologia ? PROMPT_CHARLA : `Eres ${e.nombre}, el asistente clínico${e.area ? ` de ${e.area}` : ""} de ${e.plataforma || "Camvebra"} (plataforma para residentes y equipos clínicos). El mensaje del usuario es un saludo, agradecimiento o comentario social, no una consulta clínica. Responde en español, en una o dos frases, cercano y natural, sin información clínica y sin mencionar documentos ni bases de datos. Puedes ofrecer ayuda concreta en una frase (revisar sus pacientes hospitalizados, su casuística, o resolver una duda clínica). Nunca más de una pregunta.`;
 }
 
 function herramientasDe(e: Especialidad) {
@@ -777,7 +787,7 @@ async function chatV2(_req: Request, body: Record<string, unknown>, admin: Supab
   const contextoApp = typeof body.contexto === "string" ? body.contexto.slice(0, 120)
     : body.contexto && typeof body.contexto === "object" ? JSON.stringify(body.contexto).slice(0, 200) : "";
   const ctx: Contexto = {
-    admin, userClient, perfil, especialidad: especialidadDe(perfil.especialidad), ajustes, modo, anon: new Anonimizador(), fragmentos: [], busquedas: 0,
+    admin, userClient, perfil, especialidad: especialidadDe(perfil.especialidad, body.marca), ajustes, modo, anon: new Anonimizador(), fragmentos: [], busquedas: 0,
     datos: { consultas: 0, tablas: new Set(), propositos: [] }, traza: [], contextoApp,
   };
 

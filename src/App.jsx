@@ -4328,7 +4328,7 @@ const SALUDOS_UROS = [
 function saludoAleatorio(nombre) {
   const primer = (nombre || "").split(" ")[0] || "";
   // Fuera de urología se omiten los saludos que nombran la especialidad.
-  const saludos = esp().esUrologia ? SALUDOS_UROS : SALUDOS_UROS.filter((t) => !/urolog/i.test(t));
+  const saludos = esp().esUrologia ? SALUDOS_UROS : SALUDOS_UROS.filter((t) => !/urolog|litiasis|oncología uro/i.test(t));
   const base = saludos[Math.floor(Math.random() * saludos.length)];
   // {asistente}: el nombre del momento (en Camvebra cambia con la especialidad del perfil).
   return base.replace("{n}", primer).replace("{asistente}", MARCA.asistente).replace(" .", ".").replace("  ", " ");
@@ -4951,8 +4951,8 @@ function elegirPreguntas(n = 3, evitar = []) {
   const out = [];
   const serv = azar(PREGUNTAS_SERVICIO);
   if (serv) out.push(serv);
-  // Las preguntas clínicas de ejemplo son de urología; en otras especialidades, solo de servicio.
-  const copia = (esp().esUrologia ? PREGUNTAS_UROS : PREGUNTAS_SERVICIO).filter(p => !evitar.includes(p) && !out.includes(p));
+  // Las preguntas clínicas de ejemplo salen del pack de la especialidad; si no tiene, solo de servicio.
+  const copia = (esp().esUrologia ? PREGUNTAS_UROS : esp().preguntas || PREGUNTAS_SERVICIO).filter(p => !evitar.includes(p) && !out.includes(p));
   while (out.length < n && copia.length) out.push(copia.splice(Math.floor(Math.random() * copia.length), 1)[0]);
   // Mezclar el orden para que la de servicio no salga siempre primera
   return out.sort(() => Math.random() - 0.5);
@@ -5078,7 +5078,7 @@ function PortadaChat({ nombre, onPregunta }) {
         </div>
       </div>
       <div style={{fontSize:"var(--fs-0)", color:"var(--texto-ter)", textAlign:"center", maxWidth: movil ? 380 : 560, lineHeight:1.45, padding:"0 8px"}}>
-        También puedes pedirme cosas: «agrega pendiente a Juan Pérez: pedir urocultivo», «hospitaliza a…», «agrégalo a la tabla del jueves», o abrir: «abre el protocolo de cólico renal», «ponme el video de RIRS». Antes de guardar algo te lo muestro.
+        También puedes pedirme cosas: «agrega pendiente a Juan Pérez: pedir {esp().esUrologia ? "urocultivo" : "hemograma"}», «hospitaliza a…», «agrégalo a la tabla del jueves», o abrir: {esp().esUrologia ? "«abre el protocolo de cólico renal», «ponme el video de RIRS»" : esp().ejemploAbrir || "un protocolo o un video de la biblioteca"}. Antes de guardar algo te lo muestro.
       </div>
     </div>
   );
