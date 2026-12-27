@@ -113,8 +113,8 @@ const MARCAS = {
     logo: "especialidad",
     css: "",
     identidadFija: "cirugia",
-    pack: "general",
-    packFijo: "general",   // pasa a "cirugia" cuando exista su pack (logbook propio)
+    pack: "cirugia",
+    packFijo: "cirugia",   // surgicsearch.com es de cirugía: todos usan ese pack
     push: { iconos: ["/icon-192.png"], badges: ["/push/badge-96.png"] },
     version: "v3.0.0",
     anuncio: {
@@ -124,7 +124,8 @@ const MARCAS = {
       fecha_creacion: "2026-12-26T12:00:00",
       contenido: [
         "• SurgicSearch ahora comparte plataforma con Camvebra y UroSearch: la misma cuenta sirve en los tres sitios.",
-        "• Estamos en etapa inicial: el logbook y los contenidos de cirugía se irán sumando por etapas.",
+        "• El logbook ya viene con categorías y procedimientos de cirugía general.",
+        "• Estamos en etapa inicial: el resto de los contenidos de cirugía se irá sumando por etapas.",
       ].join("\n"),
     },
     especialidades: ["Cirugía General", "Residente Cirugía", "Medicina General", "Anestesiología", "Interno/a", "Enfermería", "Otro"],

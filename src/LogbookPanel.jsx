@@ -77,6 +77,8 @@ const sinTildes = (t) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, 
 function familiaProc(nombre, familias) {
   let t = sinTildes(nombre).trim();
   if (!t) return "Sin especificar";
+  // Familias marcadas con `true`: el lado sí separa (hemicolectomía derecha ≠ izquierda)
+  for (const [re, fam, conLado] of familias) if (conLado && re.test(t)) return fam;
   // La lateralidad y algunos calificativos no deben separar familias
   t = t
     .replace(/\b(derech[ao]|izquierd[ao]|bilateral|unilateral|izq|der|\(d\)|\(i\))\b/g, " ")
