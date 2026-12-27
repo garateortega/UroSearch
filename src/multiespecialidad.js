@@ -31,5 +31,23 @@ export function puedeEditarPaciente(paciente, equipo, usuario) {
   if (!paciente?.equipo_id || !equipo?.multiespecialidad) return true;
   if (paciente.medico_id === usuario?.id) return true;
   const aCargo = especialidadesDe(paciente);
-  return aCargo.length === 0 || aCargo.includes(claveEspecialidad(usuario?.especialidad));
+  const mias = [usuario?.especialidad, ...(usuario?.especialidades || [])].map(claveEspecialidad);
+  return aCargo.length === 0 || aCargo.some((c) => mias.includes(c));
+}
+
+// ─── Una cuenta con más de una especialidad ───
+// Solo donde la app cambia según la especialidad (Camvebra). En urosearch.com
+// y surgicsearch.com cuenta siempre la principal.
+export const VARIAS_ESPECIALIDADES = !!MARCA.identidades && !MARCA.identidadFija && !MARCA.packFijo;
+
+// Las que un admin puede agregar: sin "Interno/a", "Otro", etc.
+export const ESPECIALIDADES_EXTRA = MARCA.especialidades.filter((e) => claveEspecialidad(e) && !/^(enfermer|medicina general|residente)/i.test(e));
+
+// Fila de perfiles → lo que usa la app: `especialidad` es la activa.
+export function datosEspecialidad(perfil) {
+  const principal = perfil?.especialidad;
+  if (!VARIAS_ESPECIALIDADES) return { especialidad: principal };
+  const especialidades = [...new Set([principal, ...(perfil?.especialidades_extra || [])])].filter(Boolean);
+  const activa = perfil?.especialidad_activa;
+  return { especialidad: especialidades.includes(activa) ? activa : principal, especialidadPrincipal: principal, especialidades };
 }

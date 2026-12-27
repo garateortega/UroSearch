@@ -42,8 +42,8 @@ import { encolar, procesarCola, pendientesCount } from "./offlineQueue";
 import { MARCA, svgLogoCamvebra } from "./marca";   // Camvebra · paso 1: nombre, logo y colores según el sitio
 import { packDelUsuario, fijarUsuarioActivo, esp } from "./packs";   // Camvebra · pasos 2 y 3: especialidad del usuario y su logbook
 import { aplicarIdentidad } from "./identidades";   // Camvebra · paso 4c: nombre, ícono y colores de la especialidad
-import { puedeEditarPaciente } from "./multiespecialidad";   // Camvebra: grupos con varias especialidades
-import { MultiespecialidadEquipo, EtiquetaEspecialidad, EspecialidadesACargo, NotaInterconsulta } from "./GruposMultiespecialidad";
+import { puedeEditarPaciente, datosEspecialidad } from "./multiespecialidad";   // Camvebra: grupos con varias especialidades
+import { MultiespecialidadEquipo, EtiquetaEspecialidad, EspecialidadesACargo, NotaInterconsulta, EspecialidadesExtraAdmin, SelectorEspecialidad } from "./GruposMultiespecialidad";
 import { AnunciosAdmin, ultimoAnuncioPara } from "./anunciosCamvebra";   // Camvebra: anuncios por especialidad
 
 // ============================================================
@@ -7364,7 +7364,7 @@ function AdminPanel({ currentUser, setCurrentUser }) {
     if (!data?.length) return uroToast("⚠️ La base no permitió cambiar la especialidad de esta cuenta.");
     setPerfiles(prev => prev.map(x => x.id === u.id ? { ...x, especialidad } : x));
     const esYo = u.id === currentUser?.id;
-    if (esYo && setCurrentUser) setCurrentUser(c => c ? { ...c, especialidad } : c);
+    if (esYo && setCurrentUser) setCurrentUser(c => c ? { ...c, ...datosEspecialidad({ ...u, especialidad }) } : c);
     registrarEvento("admin_especialidad", { cuenta: u.id, especialidad });
     if (!esYo) crearNotificacion(u.id, `Tu especialidad en ${MARCA.nombre} ahora es ${especialidad}. Cierra la app y vuelve a abrirla para ver el contenido de tu especialidad.`, "general", null);
     uroToast(esYo ? `✓ Tu especialidad ahora es ${especialidad}.` : `✓ ${u.nombre || "La cuenta"} ahora tiene la especialidad ${especialidad}. Lo verá al volver a abrir la app.`);
@@ -7486,6 +7486,11 @@ function AdminPanel({ currentUser, setCurrentUser }) {
                   {ESPECIALIDADES.map(x=><option key={x} value={x}>{x}</option>)}
                 </select>
               </div>
+              <EspecialidadesExtraAdmin usuario={u} confirmar={uroConfirm} avisar={uroToast} onCambio={(extra)=>{
+                setPerfiles(prev => prev.map(x => x.id === u.id ? { ...x, especialidades_extra: extra } : x));
+                if (u.id === currentUser?.id && setCurrentUser) setCurrentUser(c => c ? { ...c, ...datosEspecialidad({ ...u, especialidades_extra: extra, especialidad_activa: c.especialidad }) } : c);
+                uroToast("✓ Especialidades guardadas" + (u.id === currentUser?.id ? "" : ". Las verá al volver a abrir la app."));
+              }} />
               {u.estado === "aprobado" && u.rol !== "admin" && (
                 <button onClick={()=>definirAdmin(u, true)} disabled={cambiandoAdmin===u.id} style={{width:"100%",marginTop:8,padding:"7px",fontSize:"var(--fs-1)",background:"var(--superficie)",color:"var(--primario)",border:"0.5px solid var(--primario)",borderRadius:6,cursor:"pointer",fontWeight:600,opacity:cambiandoAdmin===u.id?0.6:1}}>🛡️ Nombrar administrador</button>
               )}
@@ -13864,7 +13869,7 @@ function AmbitoPacienteModal({ paciente, contexto, equipos = [], currentUser, on
         {enEquipo ? (
           <>
             {equipos.find((e) => e.id === contexto)?.multiespecialidad && miembros.length > 0 && (
-              <EspecialidadesACargo paciente={paciente} miembros={miembros} onListo={onListo} avisar={uroToast} />
+              <EspecialidadesACargo paciente={paciente} miembros={miembros} currentUser={currentUser} onListo={onListo} avisar={uroToast} />
             )}
             <div style={{ fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--texto)", marginBottom: 6 }}>🔒 Quién lo ve dentro del equipo</div>
             <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", lineHeight: 1.45, marginBottom: 10 }}>
@@ -18870,7 +18875,7 @@ const cargarPerfil = async (sessionData) => {
   id: perfil.id,
   nombre: perfil.nombre,
   correo: perfil.correo,
-  especialidad: perfil.especialidad,
+  ...datosEspecialidad(perfil),   // en Camvebra, la especialidad activa y las adicionales
   rol: perfil.rol,
   rol_clinico: rolClinico,
   estado: perfil.estado,
@@ -19693,6 +19698,7 @@ if (!currentUser) {
               <div style={{fontSize:"var(--fs-0)",color:"var(--texto-sec)"}}>{currentUser.correo}</div>
               <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",marginTop:2}}>{currentUser.especialidad}{isAdmin?" · Administrador":""}</div>
             </div>
+            <SelectorEspecialidad currentUser={currentUser} confirmar={uroConfirm} avisar={uroToast} />
             {isAdmin && (
               <div style={{borderBottom:"0.5px solid var(--fondo)",paddingBottom:4,marginBottom:4}}>
                 {[["chat","💬 Chat"],["logbook","📓 Logbook"],["hospital","🏥 Servicio"],["conocimiento","📚 Biblioteca"],["admin","🛡️ Administración"]].map(([id,label]) => (

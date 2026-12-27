@@ -792,7 +792,7 @@ async function chatV2(_req: Request, body: Record<string, unknown>, admin: Supab
   const contextoApp = typeof body.contexto === "string" ? body.contexto.slice(0, 120)
     : body.contexto && typeof body.contexto === "object" ? JSON.stringify(body.contexto).slice(0, 200) : "";
   const ctx: Contexto = {
-    admin, userClient, perfil, especialidad: especialidadDe(perfil.especialidad, body.marca), ajustes, modo, anon: new Anonimizador(), fragmentos: [], busquedas: 0,
+    admin, userClient, perfil, especialidad: especialidadDe(perfil.especialidad_activa || perfil.especialidad, body.marca), ajustes, modo, anon: new Anonimizador(), fragmentos: [], busquedas: 0,
     datos: { consultas: 0, tablas: new Set(), propositos: [] }, traza: [], contextoApp,
   };
 

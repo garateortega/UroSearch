@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { supabase } from "./supabase";
 import { crearEvolucion, actualizarPaciente } from "./pacientes";
-import { claveEspecialidad, nombreEspecialidad, especialidadesDe, textoEspecialidades } from "./multiespecialidad";
+import { claveEspecialidad, nombreEspecialidad, especialidadesDe, textoEspecialidades, ESPECIALIDADES_EXTRA, VARIAS_ESPECIALIDADES } from "./multiespecialidad";
 
 const caja = { background: "var(--superficie)", border: "0.5px solid var(--borde)", borderRadius: 10, padding: 14, marginBottom: 14 };
 const ayuda = { fontSize: "var(--fs-0)", color: "var(--texto-ter)", lineHeight: 1.45 };
@@ -60,10 +60,10 @@ export function EtiquetaEspecialidad({ paciente, soloObserva }) {
 }
 
 // En «Visibilidad y traspaso»: qué especialidades están a cargo.
-export function EspecialidadesACargo({ paciente, miembros, onListo, avisar }) {
+export function EspecialidadesACargo({ paciente, miembros, currentUser, onListo, avisar }) {
   const [sel, setSel] = useState(() => especialidadesDe(paciente));
   const [ocupado, setOcupado] = useState(false);
-  const opciones = [...new Set([...especialidadesDe(paciente), ...miembros.map((m) => claveEspecialidad(m.perfiles?.especialidad)).filter(Boolean)])].sort();
+  const opciones = [...new Set([...especialidadesDe(paciente), ...[...miembros.map((m) => m.perfiles?.especialidad), ...(currentUser?.especialidades || [])].map(claveEspecialidad).filter(Boolean)])].sort();
   const guardar = async () => {
     setOcupado(true);
     const r = await actualizarPaciente(paciente.id, { especialidades: sel });
@@ -132,6 +132,70 @@ export function NotaInterconsulta({ paciente, currentUser, puedeEscribir, onGuar
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+// En Admin › Cuentas: especialidades adicionales de una cuenta.
+export function EspecialidadesExtraAdmin({ usuario, onCambio, confirmar, avisar }) {
+  const [ocupado, setOcupado] = useState(false);
+  if (!VARIAS_ESPECIALIDADES) return null;
+  const extra = Array.isArray(usuario.especialidades_extra) ? usuario.especialidades_extra : [];
+  const usadas = [usuario.especialidad, ...extra].map(claveEspecialidad);
+  const guardar = async (lista, texto) => {
+    if (!(await confirmar(texto))) return;
+    setOcupado(true);
+    const { data, error } = await supabase.from("perfiles").update({ especialidades_extra: lista.length ? lista : null }).eq("id", usuario.id).select("id");
+    setOcupado(false);
+    if (error) return avisar(/especialidades_extra/.test(error.message) ? "Falta correr en Supabase el SQL de varias especialidades." : "No se pudo guardar: " + error.message);
+    if (!data?.length) return avisar("La base no permitió cambiar esta cuenta.");
+    onCambio(lista);
+  };
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 5, alignItems: "center", marginTop: 6 }}>
+      {extra.map((e) => (
+        <button key={e} disabled={ocupado} aria-label={`Quitar ${e}`} onClick={() => guardar(extra.filter((x) => x !== e), `¿Quitar ${e} a ${usuario.nombre}?`)}
+          style={{ padding: "4px 9px", fontSize: "var(--fs-0)", fontWeight: 600, borderRadius: 12, border: "none", background: "var(--chip-azul-bg)", color: "var(--chip-azul)", cursor: "pointer" }}>{e} ✕</button>
+      ))}
+      <select value="" disabled={ocupado} aria-label={`Agregar otra especialidad a ${usuario.nombre}`} onChange={(ev) => {
+        const e = ev.target.value;
+        if (e) guardar([...extra, e], `¿Agregar ${e} a ${usuario.nombre}?\n\nPodrá cambiar entre sus especialidades y, en los grupos multiespecialidad, modificar a los pacientes a cargo de ${e}.`);
+      }} style={{ padding: "4px 8px", fontSize: "var(--fs-0)", borderRadius: 6, border: "0.5px solid var(--borde)", background: "var(--superficie)", color: "var(--texto-sec)" }}>
+        <option value="">+ Otra especialidad</option>
+        {ESPECIALIDADES_EXTRA.filter((e) => !usadas.includes(claveEspecialidad(e))).map((e) => <option key={e} value={e}>{e}</option>)}
+      </select>
+    </div>
+  );
+}
+
+// En el menú del usuario: con qué especialidad trabaja. Sin adicionales no aparece.
+export function SelectorEspecialidad({ currentUser, confirmar, avisar }) {
+  const [ocupado, setOcupado] = useState(false);
+  const lista = currentUser?.especialidades || [];
+  if (!VARIAS_ESPECIALIDADES || lista.length < 2) return null;
+  const elegir = async (e) => {
+    if (e === currentUser.especialidad) return;
+    if (!(await confirmar(`¿Cambiar a ${e}?\n\nLa app se recargará con su contenido. Guarda antes lo que estés escribiendo.`))) return;
+    setOcupado(true);
+    const { data, error } = await supabase.from("perfiles").update({ especialidad_activa: e }).eq("id", currentUser.id).select("especialidad_activa").maybeSingle();
+    if (error || data?.especialidad_activa !== e) {
+      setOcupado(false);
+      return avisar("No se pudo cambiar de especialidad" + (error ? ": " + error.message : ". Pide a un administrador que revise tu cuenta."));
+    }
+    window.location.reload();   // recarga completa: nombre, colores, chat y logbook parten de cero
+  };
+  return (
+    <div style={{ padding: "8px 14px", borderBottom: "0.5px solid var(--fondo)" }} role="radiogroup" aria-label="Especialidad activa">
+      <div style={{ ...ayuda, marginBottom: 5 }}>Trabajar como</div>
+      {lista.map((e) => {
+        const on = e === currentUser.especialidad;
+        return (
+          <button key={e} role="radio" aria-checked={on} disabled={ocupado} onClick={() => elegir(e)}
+            style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 10px", marginBottom: 4, fontSize: "var(--fs-1)", fontWeight: on ? 700 : 500, borderRadius: 8, cursor: on ? "default" : "pointer", border: `1px solid ${on ? "var(--primario)" : "var(--borde)"}`, background: on ? "var(--fondo-suave)" : "var(--superficie)", color: on ? "var(--primario)" : "var(--texto)" }}>
+            {on ? "✓ " : ""}{e}
+          </button>
+        );
+      })}
     </div>
   );
 }
