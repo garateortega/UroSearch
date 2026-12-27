@@ -11,8 +11,10 @@
 //     encima (íconos, favicon, manifest), y Vite publica esa copia. Así el
 //     service worker offline precachea los íconos correctos y en el sitio no
 //     queda ninguna carpeta "marcas".
+//   - Mascotas: copia las de marcas/mascotas/<especialidad>/ a /mascotas/, y las
+//     de Uros (public/uros/) a /mascotas/urologia/, según `mascotas`.
 //   - Quita de la copia lo que es solo de UroSearch (la verificación de la
-//     app de Android y las imágenes de la mascota).
+//     app de Android y la carpeta uros/).
 //
 // Para agregar una marca: una entrada en MARCAS y su carpeta marcas/<marca>/
 // con archivos de los mismos nombres que los de public/.
@@ -27,6 +29,7 @@ const MARCAS = {
     tituloPestana: "Camvebra - Plataforma clínica para residentes y equipos",
     descripcion: "Camvebra - Plataforma clínica para residentes y equipos",
     color: "#12807a",
+    mascotas: "todas",
     excluir: [".well-known", ".well-know", "uros"],
   },
   surgicsearch: {
@@ -34,6 +37,7 @@ const MARCAS = {
     tituloPestana: "SurgicSearch - Asistente Clínico de Cirugía",
     descripcion: "SurgicSearch - Asistente Clínico de Cirugía",
     color: "#1f8649",
+    mascotas: ["cirugia"],
     excluir: [".well-known", ".well-know", "uros"],
   },
 };
@@ -61,6 +65,13 @@ export default function marca() {
           if (fuera.has(nombre)) continue;
           fs.cpSync(path.join(publico, nombre), path.join(copia, nombre), { recursive: true });
         }
+      }
+      const lleva = (id) => m.mascotas === "todas" || (m.mascotas || []).includes(id);
+      const uros = path.join(publico, "uros");
+      if (lleva("urologia") && fs.existsSync(uros)) fs.cpSync(uros, path.join(copia, "mascotas", "urologia"), { recursive: true });
+      const mascotas = path.join(raiz, "marcas", "mascotas");
+      if (fs.existsSync(mascotas)) for (const id of fs.readdirSync(mascotas)) {
+        if (lleva(id)) fs.cpSync(path.join(mascotas, id), path.join(copia, "mascotas", id), { recursive: true });
       }
       fs.cpSync(propios, copia, { recursive: true });   // los de la marca reemplazan a los de public/
       console.log(`[marca] ${m.titulo}: archivos públicos de marcas/${clave}/`);

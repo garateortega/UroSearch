@@ -178,7 +178,7 @@ export async function probarPush() {
   const icon = await primeroQueExista(CANDIDATOS_ICONO);
   const badge = await primeroQueExista(CANDIDATOS_BADGE);
   if (!icon) {
-    return { ok: false, error: MARCA.mascota
+    return { ok: false, error: MARCA.mascota && !MARCA.mascotaCarpeta
       ? "No se encontró ninguna imagen de la cara de Uros en el sitio (busqué en /uros/). Sube el archivo a public/uros/ para que la notificación no salga con el ícono genérico."
       : `No se encontró el ícono de ${MARCA.nombre} en el sitio (busqué ${CANDIDATOS_ICONO.join(", ")}).` };
   }

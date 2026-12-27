@@ -20,6 +20,7 @@ out = ['''// ============================================================
 // oscuro. Para agregar una especialidad: una fila aquí (o en el generador).
 // ============================================================
 import { MARCA } from "./marca";
+import { MASCOTAS } from "./mascotas";
 
 const sinTildes = (t) => String(t || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
 
@@ -66,8 +67,12 @@ export function aplicarIdentidad(especialidad) {
   Object.assign(MARCA, BASE);
   if (idt) {
     const area = idt.area.toLowerCase();
+    const mascota = MASCOTAS[idt.id];   // sin mascota propia se muestra el logo
     Object.assign(MARCA, {
-      nombre: idt.nombre, tm: idt.tm, asistente: idt.nombre,
+      nombre: idt.nombre, tm: idt.tm, asistente: mascota ? mascota.nombre : idt.nombre,
+      mascota: !!mascota,
+      mascotaCarpeta: mascota ? `mascotas/${idt.id}/` : null,
+      mascotaPoses: mascota ? mascota.poses : null,
       subtitulo: `Asistente Clínico de ${idt.area}`,
       asistenteDesc: `asistente clínico de ${area}`,
       descripcion: `app clínica de ${area}`,

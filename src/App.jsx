@@ -29,6 +29,7 @@ import LogbookPanel from "./LogbookPanel";
 import InterconsultasPanel from "./InterconsultasPanel";
 import SeguimientoPanel, { resumenSeguimientoParaIA, AvisoSeguimiento, useAlertasSeguimiento } from "./SeguimientoPanel";
 import { proponerDesdeTexto, cargarSeguimiento } from "./seguimiento";
+import { poseDisponible } from "./mascotas";   // Camvebra: mascota de cada especialidad
 import TarjetaAccion, { TarjetaApertura } from "./AccionUros";
 import { pareceOrden, prepararOrden, avisarPendientes, pareceApertura, resolverApertura } from "./acciones";
 import { usePendientesServicio, BloquePendientes, MarcaPendientes } from "./pendientes";
@@ -4840,8 +4841,8 @@ function LogoUroSearch({ size = 40 }) {
 // carga, estados vacíos), nunca sobre datos clínicos.
 // ============================================================
 const UROS_VERSION = "9"; // súbelo cada vez que reemplaces imágenes, para forzar recarga
-const UROS_BASE = `${import.meta.env.BASE_URL || "/"}uros/`;
-const urosSrc = (name) => `${UROS_BASE}${name}.webp?v=${UROS_VERSION}`;
+// En Camvebra, cada especialidad con mascota tiene su carpeta (mascotas.js); en UroSearch, siempre /uros/.
+const urosSrc = (name) => `${import.meta.env.BASE_URL || "/"}${MARCA.mascotaCarpeta || "uros/"}${poseDisponible(name, MARCA.mascotaPoses)}.webp?v=${UROS_VERSION}`;
 // Detecta pantallas angostas (celular) para adaptar layouts inline.
 function useIsMobile(breakpoint = 640) {
   const [movil, setMovil] = useState(() => (typeof window !== "undefined" ? window.innerWidth <= breakpoint : false));
@@ -4853,9 +4854,10 @@ function useIsMobile(breakpoint = 640) {
   return movil;
 }
 function Uros({ expresion = "hola", size = 96, alt = "", style = {} }) {
-  const [ok, setOk] = useState(MARCA.mascota);
-  // Sin mascota (Camvebra) se muestra el logo; con mascota, si falta el asset, nada.
-  if (!ok) return MARCA.mascota ? null : (
+  const [fallo, setFallo] = useState(null);   // carpeta cuya imagen no cargó
+  const carpeta = MARCA.mascotaCarpeta || "uros/";
+  // Sin mascota (Camvebra) se muestra el logo; en UroSearch, si falta el asset, nada.
+  if (!MARCA.mascota || fallo === carpeta) return MARCA.mascota && !MARCA.mascotaCarpeta ? null : (
     <div style={{ display: "flex", justifyContent: "center", ...style, width: "auto" }}><LogoUroSearch size={Math.min(96, Math.round(size * 0.6))} /></div>
   );
   return (
@@ -4863,7 +4865,7 @@ function Uros({ expresion = "hola", size = 96, alt = "", style = {} }) {
       src={urosSrc(expresion)}
       alt={alt || `${MARCA.asistente} ${expresion}`}
       width={size}
-      onError={() => setOk(false)}
+      onError={() => setFallo(carpeta)}
       style={{ height: "auto", display: "block", userSelect: "none", pointerEvents: "none", ...style }}
       draggable={false}
     />
@@ -4871,11 +4873,13 @@ function Uros({ expresion = "hola", size = 96, alt = "", style = {} }) {
 }
 // Avatar circular (cabeza) para el chat. Cae al logo SVG si falta el asset.
 function UrosAvatar({ size = 30 }) {
-  const [ok, setOk] = useState(MARCA.mascota);
+  const [fallo, setFallo] = useState(null);
+  const carpeta = MARCA.mascotaCarpeta || "uros/";
+  const ok = MARCA.mascota && fallo !== carpeta;
   return (
     <div style={{ width: size, height: size, borderRadius: "50%", background: "var(--primario)", flexShrink: 0, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
       {ok
-        ? <img src={urosSrc("cabeza")} alt={`${MARCA.asistente}`} width={size} height={size} onError={() => setOk(false)} style={{ width: size, height: size, objectFit: "cover" }} draggable={false} />
+        ? <img src={urosSrc("cabeza")} alt={`${MARCA.asistente}`} width={size} height={size} onError={() => setFallo(carpeta)} style={{ width: size, height: size, objectFit: "cover" }} draggable={false} />
         : <LogoUroSearch size={Math.round(size * 0.72)} />}
     </div>
   );
@@ -4971,7 +4975,7 @@ function PortadaChat({ nombre, onPregunta }) {
   }, []);
   // Y una pose de Uros al azar, para que cada entrada al chat se sienta distinta
   const pose = useMemo(() => {
-    const poses = [
+    const poses = MARCA.mascotaPoses?.filter(p => p !== "cabeza") || [
       // base
       "hola", "hero", "explicando", "bienhecho", "pulgar", "pensativo",
       "investigando", "sorprendido", "camara", "point", "pizarra", "pabellon_serio", "pensando",

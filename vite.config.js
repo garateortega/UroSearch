@@ -21,7 +21,7 @@ export default defineConfig({
         // Precachea el app-shell. Se excluye la carpeta /push para no
         // interferir con el service worker de notificaciones.
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2,ttf}'],
-        globIgnores: ['**/push/**'],
+        globIgnores: ['**/push/**', '**/mascotas/**'],   // las mascotas de Camvebra se guardan al usarlas
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/push\//],
         cleanupOutdatedCaches: true,
@@ -33,7 +33,7 @@ export default defineConfig({
           {
             urlPattern: ({ url }) =>
               url.origin === self.location.origin &&
-              (url.pathname.startsWith('/uros/') || url.pathname.startsWith('/icons/')),
+              (url.pathname.startsWith('/uros/') || url.pathname.startsWith('/mascotas/') || url.pathname.startsWith('/icons/')),
             handler: 'CacheFirst',
             options: {
               cacheName: 'uro-assets',

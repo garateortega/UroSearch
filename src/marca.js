@@ -4,7 +4,8 @@
 // variable VITE_MARCA (urosearch, camvebra, surgicsearch). Sin la variable queda UroSearch.
 //   nombre, tm:      nombre visible y símbolo de marca (™ solo si está en trámite)
 //   asistente:       cómo se llama el asistente del chat
-//   mascota:         si se muestran las imágenes de la mascota (public/uros/)
+//   mascota:         si se muestran las imágenes de la mascota (public/uros/). En las
+//                    marcas con identidades la decide mascotas.js, por especialidad
 //   subtitulo:       bajo el nombre en la entrada y la cabecera
 //   colorPdf:        color del certificado del logbook [r, g, b]
 //   pack / packFijo: pack por defecto / pack obligatorio para todos
