@@ -10,6 +10,8 @@ import { uroToast, uroConfirm, AvisoFotoIA } from "./ui";
 import { Simbolo, SIMBOLOS } from "./simbolos";
 import CateteresPanel, { AvisoCateter } from "./CateteresPanel";
 import { listarCateteres, estadoCateter, mismoPaciente } from "./cateteres";
+import { puedeEditarRegistro } from "./multiespecialidad";
+import { EtiquetaEspecialidad } from "./GruposMultiespecialidad";
 import { irA, mirarApertura, tomarApertura, aperturaPara } from "./navegacion";
 import {
   UNIDADES, PLANTILLAS, hoyISO, fmt, proximoControl, describirIntervalo, estadoControl,
@@ -297,7 +299,7 @@ function FormPaciente({ inicial, seccion, fotos, aviso, onGuardar, onCancelar })
 
 // ─── Una sección abierta ─────────────────────────────────────────
 const GRUPOS = [["atrasado", "Atrasados"], ["proximo", "Por vencer"], ["aldia", "Al día"], ["termino", "Terminaron el esquema"], ["sinfecha", "Sin fecha"]];
-function VistaSeccion({ seccion, pacientes, soloLectura, avisoActivo, avisosDisponibles, onAvisos, onVolver, onEditar, onAgregar, onFoto, onEditarPaciente, onControl, onSacar, foco }) {
+function VistaSeccion({ seccion, pacientes, soloLectura, avisoActivo, avisosDisponibles, onAvisos, onVolver, onEditar, onAgregar, onFoto, onEditarPaciente, onControl, onSacar, foco, puedeEditar = () => true, conEtiqueta = false }) {
   const [orden, setOrden] = useState("urgencia");
   const [buscar, setBuscar] = useState("");
   const [verInactivos, setVerInactivos] = useState(false);
@@ -314,11 +316,12 @@ function VistaSeccion({ seccion, pacientes, soloLectura, avisoActivo, avisosDisp
       : (a, b) => String(a.p.paciente || "").localeCompare(String(b.p.paciente || ""), "es"));
   const n = { atrasados: conEstado.filter((x) => x.e.id === "atrasado").length, proximos: conEstado.filter((x) => x.e.id === "proximo").length };
 
-  const fila = ({ p, e }) => (
+  const fila = ({ p, e }) => { const ver = soloLectura || !puedeEditar(p); return (
     <div key={p.id} ref={String(foco) === String(p.id) ? refFoco : undefined} style={{ padding: "11px 14px", borderTop: "0.5px solid var(--borde)", background: String(foco) === String(p.id) ? "var(--fondo-suave)" : "transparent" }}>
       <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", overflowWrap: "anywhere" }}>{p.paciente || "Sin nombre"}{p.edad ? <span style={{ fontWeight: 400, color: "var(--texto-sec)" }}>, {p.edad} años</span> : null}</div>
+          {conEtiqueta && <EtiquetaEspecialidad paciente={p} soloObserva={!puedeEditar(p)} />}
           {(p.ficha_clinica || p.rut) && <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginTop: 1 }}>{[p.ficha_clinica && `FC ${p.ficha_clinica}`, p.rut].filter(Boolean).join(" · ")}</div>}
           {p.diagnostico && <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-sec)", marginTop: 3, overflowWrap: "anywhere" }}>{p.diagnostico}</div>}
           {p.hallazgos && <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)", marginTop: 4, lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", whiteSpace: "pre-line" }}>{p.hallazgos}</div>}
@@ -330,13 +333,13 @@ function VistaSeccion({ seccion, pacientes, soloLectura, avisoActivo, avisosDisp
         </div>
       </div>
       <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-        {!soloLectura && e.id !== "termino" && <button type="button" onClick={() => onControl(p)} style={{ ...btnChico, color: "var(--exito)" }}>✓ Control hoy</button>}
-        {!soloLectura && e.id === "termino" && <button type="button" onClick={() => onEditarPaciente({ ...p, estado: "alta" })} style={btnChico}>Dar de alta</button>}
-        <button type="button" onClick={() => onEditarPaciente(p)} style={btnChico}>{soloLectura ? "Ver" : "Editar"}</button>
-        {!soloLectura && <button type="button" onClick={() => onSacar(p)} style={{ ...btnChico, border: "none", background: "none", color: "var(--texto-ter)" }}>Sacar</button>}
+        {!ver && e.id !== "termino" && <button type="button" onClick={() => onControl(p)} style={{ ...btnChico, color: "var(--exito)" }}>✓ Control hoy</button>}
+        {!ver && e.id === "termino" && <button type="button" onClick={() => onEditarPaciente({ ...p, estado: "alta" })} style={btnChico}>Dar de alta</button>}
+        <button type="button" onClick={() => onEditarPaciente(p)} style={btnChico}>{ver ? "Ver" : "Editar"}</button>
+        {!ver && <button type="button" onClick={() => onSacar(p)} style={{ ...btnChico, border: "none", background: "none", color: "var(--texto-ter)" }}>Sacar</button>}
       </div>
     </div>
-  );
+  ); };
 
   return (
     <div>
@@ -368,7 +371,7 @@ function VistaSeccion({ seccion, pacientes, soloLectura, avisoActivo, avisosDisp
           </div>
         )}
         <BotonAvisos activo={avisoActivo} disponible={avisosDisponibles} onCambiar={onAvisos} />
-        {!soloLectura && <button type="button" onClick={onEditar} style={btnSec}>Editar sección</button>}
+        {!soloLectura && puedeEditar(seccion) && <button type="button" onClick={onEditar} style={btnSec}>Editar sección</button>}
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
         <Conteo atrasados={n.atrasados} proximos={n.proximos} total={activos.length} />
@@ -424,6 +427,9 @@ export default function SeguimientoPanel({ currentUser, contexto = "personal", e
   const [foco, setFoco] = useState(null);
   const refGaleria = useRef(null), refCamara = useRef(null);
   const esEquipo = contexto && contexto !== "personal";
+  // Grupo multiespecialidad: lo de otra especialidad solo se observa.
+  const equipoActual = equipos.find((e) => e.id === contexto);
+  const puedeEditar = (r) => puedeEditarRegistro(r, equipoActual, currentUser);
   const nombreLista = esEquipo ? equipos.find((e) => e.id === contexto)?.nombre || "el equipo" : "tu lista personal";
 
   const cargar = useCallback(async () => {
@@ -597,7 +603,7 @@ export default function SeguimientoPanel({ currentUser, contexto = "personal", e
         {extrayendo && <div role="status" style={{ padding: 14, marginBottom: 12, textAlign: "center", ...nota, fontSize: "var(--fs-2)", border: "0.5px solid var(--borde)", borderRadius: 12 }}>Leyendo el documento…</div>}
 
         {pacForm ? (
-          <FormPaciente key={pacForm.inicial.id || "nuevo"} inicial={pacForm.inicial} seccion={pacForm.seccion} fotos={fotos} aviso={pacForm.aviso} onGuardar={soloLectura ? async () => ({ error: "Solo puedes ver." }) : guardarPac} onCancelar={() => { setPacForm(null); setFotos([]); }} />
+          <FormPaciente key={pacForm.inicial.id || "nuevo"} inicial={pacForm.inicial} seccion={pacForm.seccion} fotos={fotos} aviso={pacForm.aviso} onGuardar={soloLectura || (pacForm.inicial.id && !puedeEditar(pacForm.inicial)) ? async () => ({ error: "Solo puedes ver." }) : guardarPac} onCancelar={() => { setPacForm(null); setFotos([]); }} />
         ) : vista.t === "plantillas" ? (
           <ElegirPlantilla onCancelar={() => setVista({ t: "lista" })} onElegir={(p) => setVista({ t: "formSeccion", f: p ? { ...p } : {} })} />
         ) : vista.t === "formSeccion" ? (
@@ -607,7 +613,7 @@ export default function SeguimientoPanel({ currentUser, contexto = "personal", e
             onVolver={() => setVista({ t: "lista" })}
             avisos={<BotonAvisos activo={avisosDe(claveCateteres(contexto), "equipo")} disponible={avisos.ok} onCambiar={() => cambiarAviso(claveCateteres(contexto), "equipo")} />} />
         ) : seccionSel ? (
-          <VistaSeccion seccion={seccionSel} pacientes={datos.pacientes.filter((p) => p.protocolo_id === seccionSel.id)} soloLectura={soloLectura} foco={foco}
+          <VistaSeccion seccion={seccionSel} pacientes={datos.pacientes.filter((p) => p.protocolo_id === seccionSel.id)} soloLectura={soloLectura} foco={foco} puedeEditar={puedeEditar} conEtiqueta={!!equipoActual?.multiespecialidad}
             avisoActivo={avisosDe(seccionSel.id, seccionSel.avisos)} avisosDisponibles={avisos.ok} onAvisos={() => cambiarAviso(seccionSel.id, seccionSel.avisos)}
             onVolver={() => { setFoco(null); setVista({ t: "lista" }); }} onEditar={() => setVista({ t: "formSeccion", f: { ...seccionSel } })}
             onAgregar={() => abrirPaciente(seccionSel)} onFoto={(d) => (d === "camara" ? refCamara : refGaleria).current?.click()}

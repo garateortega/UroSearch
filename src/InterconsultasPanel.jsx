@@ -7,6 +7,8 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { supabase } from "./supabase";
 import { AvisoFotoIA } from "./ui";
+import { puedeEditarRegistro } from "./multiespecialidad";
+import { EtiquetaEspecialidad } from "./GruposMultiespecialidad";
 
 const VACIA = {
   fecha: new Date().toISOString().slice(0, 10),
@@ -130,7 +132,7 @@ const comprimir = (file, maxLado = 1500, calidad = 0.75) =>
     img.src = url;
   });
 
-export default function InterconsultasPanel({ currentUser, contexto = "personal" }) {
+export default function InterconsultasPanel({ currentUser, contexto = "personal", equipo = null }) {
   const [lista, setLista] = useState([]);
   const [cargando, setCargando] = useState(false);
   const [vista, setVista] = useState("lista"); // lista | nueva | metricas
@@ -433,12 +435,14 @@ export default function InterconsultasPanel({ currentUser, contexto = "personal"
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {filtradas.map((r) => {
               const abierto = abiertoId === r.id;
+              const edita = puedeEditarRegistro(r, equipo, currentUser);   // de otra especialidad: solo se marca como resuelta
               return (
                 <div key={r.id} style={{ ...card, borderLeft: `3px solid ${colorPrio[r.prioridad] || "var(--borde)"}`, padding: "11px 13px" }}>
                   <div onClick={() => setAbiertoId(abierto ? null : r.id)} style={{ cursor: "pointer" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: 14, fontWeight: 600, color: "var(--texto)" }}>{r.motivo || r.diagnostico || "Interconsulta"}</div>
+                        {equipo?.multiespecialidad && <EtiquetaEspecialidad paciente={r} soloObserva={!edita} />}
                         <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)", marginTop: 2 }}>
                           📅 {r.fecha}{r.servicio_solicitante ? ` · ${r.servicio_solicitante}` : ""}{r.paciente ? ` · ${r.paciente}` : ""}
                         </div>
@@ -469,8 +473,8 @@ export default function InterconsultasPanel({ currentUser, contexto = "personal"
                       )}
                       <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
                         <button onClick={() => alternarEstado(r)} style={{ ...btnSec, padding: "6px 12px" }}>{r.estado === "resuelta" ? "Marcar pendiente" : "✓ Marcar resuelta"}</button>
-                        <button onClick={() => editar(r)} style={{ ...btnSec, padding: "6px 12px" }}>✎ Editar</button>
-                        <button onClick={() => eliminar(r.id)} style={{ padding: "6px 12px", fontSize: "var(--fs-1)", background: "none", border: "none", color: "var(--peligro)", cursor: "pointer" }}>🗑</button>
+                        {edita && <button onClick={() => editar(r)} style={{ ...btnSec, padding: "6px 12px" }}>✎ Editar</button>}
+                        {edita && <button onClick={() => eliminar(r.id)} style={{ padding: "6px 12px", fontSize: "var(--fs-1)", background: "none", border: "none", color: "var(--peligro)", cursor: "pointer" }}>🗑</button>}
                       </div>
                     </div>
                   )}

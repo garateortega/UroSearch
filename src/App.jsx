@@ -42,8 +42,8 @@ import { encolar, procesarCola, pendientesCount } from "./offlineQueue";
 import { MARCA, svgLogoCamvebra } from "./marca";   // Camvebra · paso 1: nombre, logo y colores según el sitio
 import { packDelUsuario, fijarUsuarioActivo, esp } from "./packs";   // Camvebra · pasos 2 y 3: especialidad del usuario y su logbook
 import { aplicarIdentidad } from "./identidades";   // Camvebra · paso 4c: nombre, ícono y colores de la especialidad
-import { puedeEditarPaciente, datosEspecialidad } from "./multiespecialidad";   // Camvebra: grupos con varias especialidades
-import { MultiespecialidadEquipo, EtiquetaEspecialidad, EspecialidadesACargo, NotaInterconsulta, EspecialidadesExtraAdmin, SelectorEspecialidad } from "./GruposMultiespecialidad";
+import { puedeEditarPaciente, puedeEditarRegistro, esAnestesia, datosEspecialidad } from "./multiespecialidad";   // Camvebra: grupos con varias especialidades
+import { MultiespecialidadEquipo, EtiquetaEspecialidad, EspecialidadesACargo, NotaInterconsulta, EspecialidadesExtraAdmin, SelectorEspecialidad, AvisoSoloObserva, LogisticaCirugia, IngresoLectura } from "./GruposMultiespecialidad";
 import { AnunciosAdmin, ultimoAnuncioPara } from "./anunciosCamvebra";   // Camvebra: anuncios por especialidad
 
 // ============================================================
@@ -10002,9 +10002,9 @@ function HospitalPanel({ pacientes, setPacientes, currentUser, tablaCirugias, se
       {subTab === "tabla" && <TablaQuirurgicaPanel tablaCirugias={tablaCirugias} setTablaCirugias={setTablaCirugias} currentUser={currentUser} contexto={contexto} equipos={equipos} loadingCirugias={loadingCirugias} setLoadingCirugias={setLoadingCirugias} setPacientes={setPacientes} toolsOpen={toolsOpen} soloLectura={soloLectura}/>}
       {subTab === "notas" && <NotasPanel currentUser={currentUser} contexto={contexto} equipos={equipos}/>}
       {subTab === "prescripciones" && esUrologo && <PrescripcionesPanel currentUser={currentUser}/>}
-      {subTab === "interconsultas" && <InterconsultasPanel currentUser={usuarioClinico} contexto={contexto}/>}
-      {subTab === "ingresos" && <IngresosPanel currentUser={currentUser} contexto={contexto}/>}
-      {subTab === "comites" && <ComitesPanel currentUser={currentUser} contexto={contexto}/>}
+      {subTab === "interconsultas" && <InterconsultasPanel currentUser={usuarioClinico} contexto={contexto} equipo={equipoActual}/>}
+      {subTab === "ingresos" && <IngresosPanel currentUser={currentUser} contexto={contexto} equipo={equipoActual}/>}
+      {subTab === "comites" && <ComitesPanel currentUser={currentUser} contexto={contexto} equipo={equipoActual}/>}
       {subTab === "seguimiento" && <SeguimientoPanel currentUser={usuarioClinico} contexto={contexto} equipos={equipos} soloLectura={soloLectura}/>}
     </div>
   );
@@ -10594,6 +10594,8 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
 
   const esEquipo = contexto !== "personal";
   const equipoActual = esEquipo ? equipos.find(e => e.id === contexto) : null;
+  // Grupo multiespecialidad: las cirugías de otra especialidad solo se observan.
+  const puedeEditar = (c) => puedeEditarRegistro(c, equipoActual, currentUser);
 
   const cargar = async () => {
     setLoadingCirugias(true);
@@ -10824,8 +10826,18 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
           });
         } catch {}
       }
-      await hospitalizarDesdeCirugia(result.cirugia);
+      // Si la completa Anestesiología, hospitalizar le toca a la especialidad a cargo.
+      if (puedeEditar(cirugia)) await hospitalizarDesdeCirugia(result.cirugia);
     }
+  };
+
+  // Anestesiología ajusta hora y pabellón de una cirugía de otra especialidad.
+  const guardarLogistica = async (cirugia, cambios) => {
+    const result = await actualizarCirugia(cirugia.id, cambios);
+    if (!result.ok) return uroToast("Error: " + result.error);
+    setTablaCirugias(prev => prev.map(c => c.id === cirugia.id ? result.cirugia : c).sort((a,b) => (a.fecha+a.hora).localeCompare(b.fecha+b.hora)));
+    setSeleccionado(result.cirugia);
+    uroToast("✓ Guardado");
   };
 
   // Deja hospitalizado al paciente de una cirugía. La usan "completada", el
@@ -11359,6 +11371,8 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
 
   if (vista === "detalle" && seleccionado) {
     const esCirujano = seleccionado.cirujano_id === currentUser.id;
+    const ajena = !puedeEditar(seleccionado);              // de otra especialidad: solo se observa
+    const coordina = ajena && esAnestesia(currentUser);    // Anestesiología: hora, pabellón y estado
     return (
       <div style={{padding:"16px",overflowY:"auto"}}>
         <button onClick={()=>{setVista("tabla");setSeleccionado(null);}} style={{background:"none",border:"none",color:"var(--texto-sec)",fontSize:"var(--fs-2)",cursor:"pointer",marginBottom:10,padding:0}}>← Volver a la tabla</button>
@@ -11377,14 +11391,16 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
               {seleccionado.cirujano && <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",marginTop:2}}>👨‍⚕️ Cirujano: {seleccionado.cirujano}</div>}
               {seleccionado.primer_ayudante && <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",marginTop:2}}>🧑‍⚕️ Primer ayudante: {seleccionado.primer_ayudante}</div>}
             </div>
-            <button onClick={()=>empezarEdicion(seleccionado)} style={{padding:"5px 12px",fontSize:"var(--fs-1)",background:"var(--superficie)",color:"var(--primario)",border:"0.5px solid var(--borde)",borderRadius:6,cursor:"pointer",fontWeight:500,whiteSpace:"nowrap"}}>✏️ Editar</button>
+            {!ajena && <button onClick={()=>empezarEdicion(seleccionado)} style={{padding:"5px 12px",fontSize:"var(--fs-1)",background:"var(--superficie)",color:"var(--primario)",border:"0.5px solid var(--borde)",borderRadius:6,cursor:"pointer",fontWeight:500,whiteSpace:"nowrap"}}>✏️ Editar</button>}
           </div>
+          {ajena && <AvisoSoloObserva registro={seleccionado}>{coordina ? "Como Anestesiología puedes cambiar la hora, el pabellón y el estado." : "Puedes verla, pero no modificarla."}</AvisoSoloObserva>}
+          {coordina && !soloLectura && <LogisticaCirugia key={seleccionado.id + (seleccionado.fecha_actualizacion || "")} cirugia={seleccionado} onGuardar={(cambios)=>guardarLogistica(seleccionado, cambios)}/>}
 
           <div style={{fontSize:"var(--fs-1)",color:"var(--texto)",marginBottom:10,padding:"6px 10px",background:"var(--fondo-suave)",borderRadius:6}}>
             <strong>Estado actual:</strong> {seleccionado.estado}
           </div>
 
-          <div style={{marginBottom:10,padding:"8px 10px",background:"var(--fondo-suave)",borderRadius:6}}>
+          {!ajena && <div style={{marginBottom:10,padding:"8px 10px",background:"var(--fondo-suave)",borderRadius:6}}>
             <div style={{fontSize:"var(--fs-0)",fontWeight:600,color:"var(--texto)",marginBottom:5}}>🧑‍⚕️ Primer ayudante</div>
             {esEquipo && miembrosEquipo.length > 0 ? (
               <select value={seleccionado.primer_ayudante || ""} onChange={e=>asignarPrimerAyudante(seleccionado, e.target.value)} style={{...inputStyle, marginBottom:0}}>
@@ -11397,7 +11413,13 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
             ) : (
               <input value={seleccionado.primer_ayudante || ""} onChange={e=>setSeleccionado({...seleccionado, primer_ayudante:e.target.value})} onBlur={e=>asignarPrimerAyudante(seleccionado, e.target.value)} placeholder="Nombre del ayudante (se guarda al salir del campo)" style={{...inputStyle, marginBottom:0}}/>
             )}
-          </div>
+          </div>}
+          {/* Cirugía conjunta: varias especialidades a cargo */}
+          {!ajena && !soloLectura && equipoActual?.multiespecialidad && "especialidades" in seleccionado && (
+            <EspecialidadesACargo key={"esp"+seleccionado.id} paciente={seleccionado} miembros={miembrosEquipo} currentUser={currentUser} avisar={uroToast} guardarEn={actualizarCirugia}
+              explicacion="Las marcadas pueden modificar esta cirugía. El resto del equipo solo la ve. Marca más de una si la operan en conjunto."
+              onListo={(c)=>{ setTablaCirugias(prev => prev.map(x => x.id === c.id ? c : x)); setSeleccionado(c); }}/>
+          )}
 
           {seleccionado.observaciones && (
             <div style={{fontSize:"var(--fs-1)",color:"var(--texto)",marginBottom:10,padding:"8px 10px",background:"var(--alerta-bg)",borderRadius:6}}>
@@ -11415,7 +11437,7 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
           )}
           {hospitalizado ? (
             <div style={{marginBottom:10,padding:"9px 12px",background:"var(--exito-bg)",border:"0.5px solid var(--exito)",borderRadius:8,fontSize:"var(--fs-1)",color:"var(--exito)",fontWeight:600}}>🏥 Hospitalizado · {unirPartes(hospitalizado.servicio, camaTxt(hospitalizado, "sin cama asignada"))}</div>
-          ) : (hospitalizado === null && !soloLectura && !["suspendida","cancelada"].includes(seleccionado.estado) && (
+          ) : (hospitalizado === null && !soloLectura && !ajena && !["suspendida","cancelada"].includes(seleccionado.estado) && (
             <button onClick={()=>hospitalizarDesdeCirugia(seleccionado)} disabled={hospitalizando} style={{marginBottom:10,width:"100%",padding:"10px",fontSize:"var(--fs-1)",background:seleccionado.estado==="completada"?"var(--exito)":"var(--superficie)",color:seleccionado.estado==="completada"?"#fff":"var(--exito)",border:"0.5px solid var(--exito)",borderRadius:8,cursor:"pointer",fontWeight:700,opacity:hospitalizando?0.6:1}}>{hospitalizando ? "Guardando…" : "🏥 Hospitalizar a este paciente"}</button>
           ))}
           {/* Puente al logbook personal: evita escribir la misma cirugía dos veces */}
@@ -11434,7 +11456,7 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
           )}
 
           {/* #14: adjuntar un ingreso desde la tabla quirúrgica */}
-          {!ingresoVinculado && !soloLectura && (
+          {!ingresoVinculado && !soloLectura && !ajena && (
             <button onClick={()=>setIngresoModalCirugia(true)} style={{marginBottom:10,width:"100%",padding:"9px",fontSize:"var(--fs-1)",background:"var(--superficie)",color:"var(--primario)",border:"0.5px solid var(--borde)",borderRadius:8,cursor:"pointer",fontWeight:600}}>📄 Adjuntar ingreso a este paciente</button>
           )}
           {ingresoModalCirugia && (
@@ -11455,7 +11477,7 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
             />
           )}
 
-          <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:14}}>
+          {(!ajena || coordina) && <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:14}}>
             {["programada","en_curso","completada","suspendida","cancelada"].map(estado => (
               <button 
                 key={estado} 
@@ -11464,7 +11486,7 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
                 style={{padding:"5px 10px",fontSize:"var(--fs-0)",background:seleccionado.estado === estado ? "var(--primario)" : "var(--superficie)",color:seleccionado.estado === estado ?"var(--texto-inv)":"var(--texto-sec)",border:"0.5px solid var(--borde)",borderRadius:6,cursor:seleccionado.estado === estado ? "default" : "pointer",fontWeight:500}}
               >{estado.replace("_"," ")}</button>
             ))}
-          </div>
+          </div>}
 
           {esCirujano && (
             <button onClick={()=>eliminar(seleccionado)} style={{marginTop:14,width:"100%",padding:"10px",fontSize:"var(--fs-1)",background:"var(--superficie)",color:"var(--peligro)",border:"1px solid var(--peligro)",borderRadius:8,cursor:"pointer",fontWeight:500}}>🗑 Eliminar cirugía</button>
@@ -11615,6 +11637,7 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
                       : c.pabellon && <span style={{fontSize:8,color:"var(--texto-ter)"}}>Pab {c.pabellon}</span>}
                   </div>
                   <div style={{fontSize:"var(--fs-xs)",color:"var(--texto)",fontWeight:600,marginTop:2,lineHeight:1.25}}>{c.iniciales}{c.edad?` (${c.edad}a)`:""}</div>
+                  {equipoActual?.multiespecialidad && <EtiquetaEspecialidad paciente={c} soloObserva={!puedeEditar(c)} />}
                   {(c.ficha_clinica || c.rut) && <div style={{fontSize:8.5,color:"var(--texto-ter)",marginTop:1}}>{c.ficha_clinica?`FC ${c.ficha_clinica}`:""}{c.ficha_clinica&&c.rut?" · ":""}{c.rut||""}</div>}
                   <div style={{fontSize:"var(--fs-xs)",color:"var(--texto-sec)",marginTop:1,lineHeight:1.25}}>{c.procedimiento}{c.lateralidad?` · ${c.lateralidad}`:""}</div>
                   {c.cirujano && <div style={{fontSize:9,color:"var(--texto-ter)",marginTop:1}}>👨‍⚕️ {c.cirujano}</div>}
@@ -11664,6 +11687,7 @@ function TablaQuirurgicaPanel({ tablaCirugias, setTablaCirugias, currentUser, co
                 <div onClick={()=>{setSeleccionado(c);setVista("detalle");}} style={{background:fondoEstado[c.estado],border:`0.5px solid ${coloresEstado[c.estado]}`,borderRadius:8,padding:"10px 12px",cursor:"pointer",borderLeft:`4px solid ${coloresEstado[c.estado]}`}}>
                   <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>
                     <div style={{flex:1,minWidth:0}}>
+                      {equipoActual?.multiespecialidad && <EtiquetaEspecialidad paciente={c} soloObserva={!puedeEditar(c)} />}
                       <div style={{fontSize:"var(--fs-1)",color:"var(--texto)",fontWeight:500}}>
                         {c.hora?.slice(0,5)} | {c.iniciales}{c.edad ? ` (${c.edad}a)` : ""} | {c.procedimiento}{c.lateralidad ? ` (${c.lateralidad})` : ""}
                       </div>
@@ -12905,7 +12929,7 @@ function ComiteModal({ comiteExistente, onGuardar, onClose, carpetas = [], curre
   );
 }
 
-function ComitesPanel({ currentUser, contexto }) {
+function ComitesPanel({ currentUser, contexto, equipo }) {
   const [items, setItems] = useState([]);
   const [carpetas, setCarpetas] = useState([]);
   const [cargando, setCargando] = useState(true);
@@ -12984,7 +13008,7 @@ function ComitesPanel({ currentUser, contexto }) {
       </div>
       <button onClick={() => { setEditando(item); setModalAbierto(true); }} title="Editar" style={{ background: "none", border: "none", cursor: "pointer", fontSize: "var(--fs-2)" }}>✏️</button>
       <button onClick={() => mover(item)} title="Mover a carpeta" style={{ background: "none", border: "none", cursor: "pointer", fontSize: "var(--fs-2)" }}>📁</button>
-      <button onClick={() => eliminar(item.id)} title="Eliminar" style={{ background: "none", border: "none", cursor: "pointer", fontSize: "var(--fs-2)", color: "var(--peligro)" }}>🗑</button>
+      {puedeEditarRegistro(item, equipo, currentUser) && <button onClick={() => eliminar(item.id)} title="Eliminar" style={{ background: "none", border: "none", cursor: "pointer", fontSize: "var(--fs-2)", color: "var(--peligro)" }}>🗑</button>}
     </div>
   );
 
@@ -13029,7 +13053,9 @@ function ComitesPanel({ currentUser, contexto }) {
   );
 }
 
-function IngresosPanel({ currentUser, contexto }) {
+function IngresosPanel({ currentUser, contexto, equipo }) {
+  // Grupo multiespecialidad: los ingresos de otra especialidad solo se leen.
+  const puedeEditar = (ing) => puedeEditarRegistro(ing, equipo, currentUser);
   const [ingresos, setIngresos] = useState([]);
   const [carpetas, setCarpetas] = useState([]);
   const [cargando, setCargando] = useState(true);
@@ -13104,9 +13130,9 @@ function IngresosPanel({ currentUser, contexto }) {
       if (nuevo) {
         try {
           const sc = (q) => equipoId ? q.eq("equipo_id", equipoId) : q.eq("cirujano_id", currentUser.id).is("equipo_id", null);
-          const { data: cirs, error } = await sc(supabase.from("cirugias").select("id,iniciales,ficha_clinica,rut,ingreso_id,estado"));
+          const { data: cirs, error } = await sc(supabase.from("cirugias").select(equipo?.multiespecialidad ? "*" : "id,iniciales,ficha_clinica,rut,ingreso_id,estado"));
           if (!error) {
-            const cir = (cirs || []).find(c => !c.ingreso_id && c.estado !== "completada" && ingresoMatcheaCirugia(nuevo, c));
+            const cir = (cirs || []).find(c => !c.ingreso_id && c.estado !== "completada" && puedeEditarRegistro(c, equipo, currentUser) && ingresoMatcheaCirugia(nuevo, c));
             if (cir) {
               await supabase.from("cirugias").update({ ingreso_id: nuevo.id }).eq("id", cir.id);
               setAvisoVinculo(`🔗 Vinculado a la cirugía de ${cir.iniciales} en la tabla quirúrgica.`);
@@ -13124,10 +13150,11 @@ function IngresosPanel({ currentUser, contexto }) {
     <div key={ing.id} style={{ display: "flex", alignItems: "center", gap: 8, background: "var(--fondo-suave)", borderRadius: 8, padding: "9px 12px", marginBottom: 5 }}>
       <div onClick={() => { setEditando(ing); setModalAbierto(true); }} style={{ flex: 1, cursor: "pointer", minWidth: 0 }}>
         <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ing.nombre || "(sin nombre)"}</div>
+        {equipo?.multiespecialidad && <EtiquetaEspecialidad paciente={ing} soloObserva={!puedeEditar(ing)} />}
         <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)" }}>{ing.ficha ? "Ficha " + ing.ficha + " · " : ""}{(ing.updated_at || "").slice(0, 10)}</div>
       </div>
       <button onClick={() => moverIngreso(ing)} title="Mover a carpeta" style={{ background: "none", border: "none", cursor: "pointer", fontSize: "var(--fs-2)" }}>📁</button>
-      <button onClick={() => eliminar(ing.id)} title="Eliminar" style={{ background: "none", border: "none", cursor: "pointer", fontSize: "var(--fs-2)", color: "var(--peligro)" }}>🗑</button>
+      {puedeEditar(ing) && <button onClick={() => eliminar(ing.id)} title="Eliminar" style={{ background: "none", border: "none", cursor: "pointer", fontSize: "var(--fs-2)", color: "var(--peligro)" }}>🗑</button>}
     </div>
   );
 
@@ -13151,7 +13178,8 @@ function IngresosPanel({ currentUser, contexto }) {
   return (
     <div style={{ padding: 16 }}>
       {avisoVinculo && <div style={{ marginBottom: 10, padding: "9px 12px", background: "var(--exito-bg)", border: "0.5px solid var(--exito)", borderRadius: 8, color: "var(--exito)", fontSize: "var(--fs-1)", fontWeight: 600 }}>{avisoVinculo}</div>}
-      {modalAbierto && <IngresoModal currentUser={currentUser} contexto={contexto} ingresoExistente={editando} carpetas={todasRutas} onGuardarIngreso={guardarIngreso} onCreado={() => {}} onClose={() => { setModalAbierto(false); setEditando(null); }} />}
+      {modalAbierto && editando && !puedeEditar(editando) && <IngresoLectura ingreso={editando} onClose={() => { setModalAbierto(false); setEditando(null); }} />}
+      {modalAbierto && !(editando && !puedeEditar(editando)) && <IngresoModal currentUser={currentUser} contexto={contexto} ingresoExistente={editando} carpetas={todasRutas} onGuardarIngreso={guardarIngreso} onCreado={() => {}} onClose={() => { setModalAbierto(false); setEditando(null); }} />}
       <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
         <button onClick={() => { setEditando(null); setModalAbierto(true); }} style={{ flex: 1, padding: 11, fontSize: "var(--fs-2)", fontWeight: 700, background: "var(--primario)", color: "var(--texto-inv)", border: "none", borderRadius: 9, cursor: "pointer" }}>➕ Nuevo ingreso</button>
         <button onClick={() => crearCarpeta("")} style={{ padding: "11px 14px", fontSize: "var(--fs-2)", fontWeight: 600, background: "var(--superficie)", color: "var(--primario)", border: "0.5px solid var(--borde)", borderRadius: 9, cursor: "pointer" }}>📁 Nueva carpeta</button>

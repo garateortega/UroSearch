@@ -19,8 +19,8 @@ export function MultiespecialidadEquipo({ equipo, esDueno, onCambio, confirmar, 
   if (!esDueno && !activo) return null;
   const alternar = async () => {
     const texto = activo
-      ? "¿Desactivar el modo multiespecialidad?\n\nTodos los miembros podrán modificar a todos los pacientes del equipo."
-      : "¿Activar el modo multiespecialidad?\n\nCada paciente quedará a cargo de la especialidad de quien lo creó. Las demás especialidades podrán verlo y dejar notas de interconsulta, pero no modificarlo.";
+      ? "¿Desactivar el modo multiespecialidad?\n\nTodos los miembros podrán modificar los pacientes y registros del equipo."
+      : "¿Activar el modo multiespecialidad?\n\nCada paciente, cirugía, ingreso y seguimiento quedará a cargo de la especialidad de quien lo creó. Las demás especialidades podrán verlos y dejar notas de interconsulta, pero no modificarlos.";
     if (!(await confirmar(texto))) return;
     setOcupado(true);
     const { data, error } = await supabase.from("equipos").update({ multiespecialidad: !activo }).eq("id", equipo.id).select("id");
@@ -42,7 +42,7 @@ export function MultiespecialidadEquipo({ equipo, esDueno, onCambio, confirmar, 
         ) : <span style={{ fontSize: "var(--fs-0)", fontWeight: 700, color: "var(--exito)" }}>ACTIVADO</span>}
       </div>
       <div style={{ ...ayuda, marginTop: 6 }}>
-        Todos ven a los pacientes del equipo, pero solo los modifica la especialidad a cargo. Las demás pueden dejar notas de interconsulta.
+        Todos ven a los pacientes, cirugías, ingresos y seguimientos del equipo, pero solo los modifica la especialidad a cargo. Las demás pueden dejar notas de interconsulta.
       </div>
     </div>
   );
@@ -60,22 +60,22 @@ export function EtiquetaEspecialidad({ paciente, soloObserva }) {
 }
 
 // En «Visibilidad y traspaso»: qué especialidades están a cargo.
-export function EspecialidadesACargo({ paciente, miembros, currentUser, onListo, avisar }) {
+export function EspecialidadesACargo({ paciente, miembros, currentUser, onListo, avisar, guardarEn, explicacion }) {
   const [sel, setSel] = useState(() => especialidadesDe(paciente));
   const [ocupado, setOcupado] = useState(false);
   const opciones = [...new Set([...especialidadesDe(paciente), ...[...miembros.map((m) => m.perfiles?.especialidad), ...(currentUser?.especialidades || [])].map(claveEspecialidad).filter(Boolean)])].sort();
   const guardar = async () => {
     setOcupado(true);
-    const r = await actualizarPaciente(paciente.id, { especialidades: sel });
+    const r = await (guardarEn || actualizarPaciente)(paciente.id, { especialidades: sel });
     setOcupado(false);
     if (!r.ok) return avisar("Error: " + r.error);
     avisar("✓ Especialidades a cargo guardadas");
-    onListo(r.paciente);
+    onListo(r.paciente || r.cirugia);
   };
   return (
     <>
       <div style={{ fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--texto)", marginBottom: 6 }}>🤝 Especialidades a cargo</div>
-      <div style={{ ...ayuda, marginBottom: 10 }}>Las marcadas pueden modificar la ficha. El resto del equipo solo la ve y puede dejar notas de interconsulta.</div>
+      <div style={{ ...ayuda, marginBottom: 10 }}>{explicacion || "Las marcadas pueden modificar la ficha. El resto del equipo solo la ve y puede dejar notas de interconsulta."}</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
         {opciones.map((c) => {
           const on = sel.includes(c);
@@ -132,6 +132,54 @@ export function NotaInterconsulta({ paciente, currentUser, puedeEscribir, onGuar
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+// Aviso en un registro de otra especialidad (cirugía, ingreso, catéter…).
+export function AvisoSoloObserva({ registro, children }) {
+  return (
+    <div style={{ padding: "9px 12px", marginBottom: 10, fontSize: "var(--fs-1)", lineHeight: 1.45, background: "var(--chip-azul-bg)", color: "var(--texto)", borderRadius: 8 }}>
+      👁 <b>A cargo de {textoEspecialidades(registro)}.</b> {children || "Puedes verlo, pero no modificarlo."}
+    </div>
+  );
+}
+
+// Anestesiología en una cirugía ajena: solo hora y pabellón (el estado tiene sus botones).
+export function LogisticaCirugia({ cirugia, onGuardar }) {
+  const [hora, setHora] = useState((cirugia.hora || "").slice(0, 5));
+  const [pabellon, setPabellon] = useState(cirugia.pabellon || "");
+  const [ocupado, setOcupado] = useState(false);
+  const igual = hora === (cirugia.hora || "").slice(0, 5) && pabellon.trim() === (cirugia.pabellon || "");
+  const campo = { width: "100%", boxSizing: "border-box", padding: "8px 10px", fontSize: "var(--fs-2)", border: "0.5px solid var(--borde)", borderRadius: 7, background: "var(--superficie)", color: "var(--texto)" };
+  const guardar = async () => { setOcupado(true); await onGuardar({ hora, pabellon: pabellon.trim() || null }); setOcupado(false); };
+  return (
+    <div style={{ display: "flex", gap: 8, alignItems: "flex-end", marginBottom: 10 }}>
+      <label style={{ ...ayuda, flex: 1 }}>Hora<input type="time" value={hora} onChange={(e) => setHora(e.target.value)} style={campo} /></label>
+      <label style={{ ...ayuda, flex: 1 }}>Pabellón<input value={pabellon} onChange={(e) => setPabellon(e.target.value.slice(0, 20))} style={campo} /></label>
+      <button onClick={guardar} disabled={ocupado || igual || !hora} style={{ ...boton, width: "auto", padding: "9px 14px", opacity: ocupado || igual || !hora ? 0.6 : 1 }}>Guardar</button>
+    </div>
+  );
+}
+
+// Ingreso de otra especialidad, en modo lectura.
+export function IngresoLectura({ ingreso, onClose }) {
+  const d = ingreso.datos || {};
+  const texto = d.historia_compuesta || [["Anamnesis", d.anamnesis], ["Mórbidos", d.morbidos], ["Fármacos", d.farmacos], ["Quirúrgicos", d.quirurgicos], ["Alergias", d.alergias], ["Hipótesis", d.hipotesis], ["Plan", d.plan], ["Indicaciones", d.indicaciones]]
+    .filter(([, v]) => v).map(([t, v]) => `${t}: ${v}`).join("\n\n");
+  return (
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 80, padding: 12 }}>
+      <div role="dialog" aria-label="Ingreso" onClick={(e) => e.stopPropagation()} style={{ background: "var(--fondo)", borderRadius: 14, width: "100%", maxWidth: 640, maxHeight: "88vh", overflowY: "auto", padding: 16, boxSizing: "border-box" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginBottom: 10 }}>
+          <div>
+            <div style={{ fontSize: "var(--fs-3)", fontWeight: 700, color: "var(--texto)" }}>{ingreso.nombre || "(sin nombre)"}</div>
+            <div style={ayuda}>{[ingreso.ficha && `Ficha ${ingreso.ficha}`, d.rut, d.edad && `${d.edad} años`].filter(Boolean).join(" · ")}</div>
+          </div>
+          <button onClick={onClose} aria-label="Cerrar" style={{ background: "none", border: "none", fontSize: 18, color: "var(--texto-sec)", cursor: "pointer" }}>✕</button>
+        </div>
+        <AvisoSoloObserva registro={ingreso} />
+        <div style={{ fontSize: "var(--fs-2)", color: "var(--texto)", lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{texto || "Este ingreso no tiene historia escrita."}</div>
+      </div>
     </div>
   );
 }

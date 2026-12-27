@@ -11,6 +11,8 @@ import {
   buscarEnLogbook, cirugiasDelPaciente,
 } from "./cateteres";
 import { mirarApertura, tomarApertura, aperturaPara } from "./navegacion";
+import { puedeEditarRegistro } from "./multiespecialidad";
+import { EtiquetaEspecialidad } from "./GruposMultiespecialidad";
 
 const NIVEL = {
   verde: { etiqueta: "Al día",      color: "var(--exito)",   fondo: "var(--exito-bg)" },
@@ -260,6 +262,9 @@ export default function CateteresPanel({ currentUser, contexto = "personal", equ
   const [filtro, setFiltro] = useState("todos");
   const [buscar, setBuscar] = useState("");
   const [modal, setModal] = useState(null);          // { t: "nuevo" | "ver" | "cerrar" | "logbook", c }
+  // Grupo multiespecialidad: los catéteres de otra especialidad solo se observan.
+  const equipoActual = equipos.find((e) => e.id === contexto);
+  const puedeEditar = (c) => puedeEditarRegistro(c, equipoActual, currentUser);
   const nombreLista = contexto !== "personal" ? equipos.find((e) => e.id === contexto)?.nombre || "el equipo" : "tu lista personal";
 
   const cargar = useCallback(async () => {
@@ -313,6 +318,7 @@ export default function CateteresPanel({ currentUser, contexto = "personal", equ
         <button type="button" onClick={() => setModal({ t: "ver", c })} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 12, textAlign: "left", padding: "11px 14px", background: "none", border: "none", cursor: "pointer" }}>
           <span style={{ flex: 1, minWidth: 0 }}>
             <span style={{ display: "block", fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", overflowWrap: "anywhere" }}>{c.iniciales}</span>
+            {equipoActual?.multiespecialidad && <EtiquetaEspecialidad paciente={c} soloObserva={!puedeEditar(c)} />}
             <span style={{ display: "block", fontSize: "var(--fs-1)", color: "var(--texto-sec)", marginTop: 2, overflowWrap: "anywhere" }}>{[nombreCateter(c), `desde el ${fechaCL(c.fecha_instalacion)}`, c.nota].filter(Boolean).join(" · ")}</span>
             {!archivados && plazo && <span style={{ display: "block", fontSize: "var(--fs-1)", color: e.nivel === "verde" ? "var(--texto-sec)" : n.color, marginTop: 2 }}>{plazo}</span>}
           </span>
@@ -324,7 +330,7 @@ export default function CateteresPanel({ currentUser, contexto = "personal", equ
             )}
           </span>
         </button>
-        {!archivados && !soloLectura && <button type="button" onClick={() => setModal({ t: "cerrar", c })} aria-label={`Registrar retiro de ${c.iniciales}`} style={{ flexShrink: 0, padding: "0 13px", fontSize: "var(--fs-1)", fontWeight: 600, background: "none", color: "var(--primario)", border: "none", borderLeft: "0.5px solid var(--borde)", cursor: "pointer" }}>Se retiró</button>}
+        {!archivados && !soloLectura && puedeEditar(c) && <button type="button" onClick={() => setModal({ t: "cerrar", c })} aria-label={`Registrar retiro de ${c.iniciales}`} style={{ flexShrink: 0, padding: "0 13px", fontSize: "var(--fs-1)", fontWeight: 600, background: "none", color: "var(--primario)", border: "none", borderLeft: "0.5px solid var(--borde)", cursor: "pointer" }}>Se retiró</button>}
       </div>
     );
   };
@@ -396,7 +402,7 @@ export default function CateteresPanel({ currentUser, contexto = "personal", equ
       </div>
 
       {modal?.t === "nuevo" && <FormCateter inicial={modal.c} onClose={() => setModal(null)} onGuardar={async (d) => { const r = await crearCateter(d, currentUser.id, contexto); if (r.ok) { uroToast("✓ Catéter agregado"); setModal(null); cargar(); } return r; }} />}
-      {modal?.t === "ver" && <DetalleCateter cateter={modal.c} todos={filas || []} currentUser={currentUser} contexto={contexto} soloLectura={soloLectura} onCambio={cargar} onClose={() => setModal(null)} />}
+      {modal?.t === "ver" && <DetalleCateter cateter={modal.c} todos={filas || []} currentUser={currentUser} contexto={contexto} soloLectura={soloLectura || !puedeEditar(modal.c)} onCambio={cargar} onClose={() => setModal(null)} />}
       {modal?.t === "cerrar" && <CerrarCateter cateter={modal.c} currentUser={currentUser} contexto={contexto} onClose={() => setModal(null)} onListo={() => { setModal(null); cargar(); }} />}
       {modal?.t === "logbook" && <RevisarLogbook currentUser={currentUser} contexto={contexto} nombreLista={nombreLista} onCambio={cargar} onClose={() => setModal(null)} />}
     </div>

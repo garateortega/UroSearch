@@ -29,11 +29,16 @@ export const textoEspecialidades = (paciente) => especialidadesDe(paciente).map(
 
 export function puedeEditarPaciente(paciente, equipo, usuario) {
   if (!paciente?.equipo_id || !equipo?.multiespecialidad) return true;
-  if (paciente.medico_id === usuario?.id) return true;
+  if ((paciente.medico_id ?? paciente.cirujano_id ?? paciente.user_id ?? paciente.creado_por) === usuario?.id) return true;
   const aCargo = especialidadesDe(paciente);
   const mias = [usuario?.especialidad, ...(usuario?.especialidades || [])].map(claveEspecialidad);
   return aCargo.length === 0 || aCargo.some((c) => mias.includes(c));
 }
+
+// Cirugías, ingresos, seguimiento, etc. siguen la misma regla que los pacientes
+// (supabase/grupos-secciones.sql). Anestesiología coordina toda la tabla.
+export const puedeEditarRegistro = puedeEditarPaciente;
+export const esAnestesia = (usuario) => [usuario?.especialidad, ...(usuario?.especialidades || [])].some((e) => /^anestesi/.test(claveEspecialidad(e) || ""));
 
 // ─── Una cuenta con más de una especialidad ───
 // Solo donde la app cambia según la especialidad (Camvebra). En urosearch.com
