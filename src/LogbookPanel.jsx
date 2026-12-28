@@ -73,6 +73,16 @@ function filtrosRol(L) {
 // bajo una sola familia, para que las métricas no queden fragmentadas. Las
 // familias vienen del pack. Se compara SIN tildes y en minúsculas, así
 // "prostata" y "próstata" son lo mismo.
+// Tasa de conversión de una lista (solo packs con `estadoConversion`). null si no hay casos.
+function tasaConversion(lista, L) {
+  if (!L.estadoConversion) return null;
+  const n = { si: 0, no: 0, falta: 0 };
+  lista.forEach((r) => { const e = L.estadoConversion(r); if (e) n[e]++; });
+  const total = n.si + n.no;
+  // Con pocos casos el porcentaje aparenta una precisión que no tiene.
+  return total + n.falta ? { si: n.si, total, falta: n.falta, pct: total >= 20 ? Math.round((n.si / total) * 100) : null } : null;
+}
+
 const sinTildes = (t) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 function familiaProc(nombre, familias) {
@@ -1732,9 +1742,9 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
     base.forEach((r) => {
       porCat[r.categoria || "Otro"] = (porCat[r.categoria || "Otro"] || 0) + 1;
       const p = grupoProc(r.procedimiento);
-      if (!porProc[p]) porProc[p] = { n: 0, cx: 0, ayud: 0, dur: [], sangrado: [], litiasis: [], prostata: [], compl: 0, complIntra: 0, complPost: 0, stoneFree: 0, stoneTotal: 0, durCasos: [], sangradoCasos: [], ctrlTotal: 0, ctrlFav: 0, ctrlMayor: 0 };
+      if (!porProc[p]) porProc[p] = { n: 0, cx: 0, ayud: 0, dur: [], sangrado: [], litiasis: [], prostata: [], compl: 0, complIntra: 0, complPost: 0, stoneFree: 0, stoneTotal: 0, casos: [], durCasos: [], sangradoCasos: [], ctrlTotal: 0, ctrlFav: 0, ctrlMayor: 0 };
       const v = porProc[p];
-      v.n++;
+      v.n++; v.casos.push(r);
       if (r.rol === ROL_PRINCIPAL) v.cx++;
       if (ROLES_AYUDANTE.includes(r.rol)) v.ayud++;
       if (r.duracion_min > 0) { v.dur.push(r.duracion_min); v.durCasos.push({ fecha: r.fecha, val: r.duracion_min }); }
@@ -1771,6 +1781,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
         dur: stat(v.dur), sangrado: stat(v.sangrado),
         litiasis: stat(v.litiasis), prostata: stat(v.prostata),
         durProm: prom(v.dur),   // se mantiene para el orden y el KPI
+        conversion: tasaConversion(v.casos, L),
         compl: v.compl, complIntra: v.complIntra, complPost: v.complPost,
         stoneFree: v.stoneTotal > 0 ? { free: v.stoneFree, total: v.stoneTotal } : null,
         controlPostop: v.ctrlTotal > 0 ? { fav: v.ctrlFav, mayor: v.ctrlMayor, total: v.ctrlTotal } : null,
@@ -1795,7 +1806,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
 
     // Procedimiento más frecuente (reemplaza a la duración promedio global)
     const masFrecuente = detalleProc.length ? detalleProc[0] : null;
-    return { total, comoCirujano, comoAyudante, conComplicacion, complIntra, complPost, complMayores, mayoresIntra, mayoresPost, incidentes, conDuracion, masFrecuente, meses, topProc, cats, porRol, detalleProc, ayudantiasPorProc, onco };
+    return { total, comoCirujano, comoAyudante, conComplicacion, complIntra, complPost, complMayores, mayoresIntra, mayoresPost, incidentes, conDuracion, masFrecuente, meses, topProc, cats, porRol, detalleProc, ayudantiasPorProc, onco, conversion: tasaConversion(base, L) };
   }, [registros, criterioMet, filtroRolMet, grupoProc, esOnco, L]);
 
   // ─── Estilos compartidos ───
@@ -1845,7 +1856,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       const lineas = [
         `Casuística (${criterioTxt}). Total: ${met.total}. ${T.comoPrincipal}: ${met.comoCirujano}. ${T.comoAyudante}: ${met.comoAyudante}.`,
         "Por procedimiento (valores = medianas):",
-        ...met.detalleProc.map((d) => `- ${d.label}: ${d.n} ${T.abrevN} (${T.principal} ${d.cx}, ${T.ayudante} ${d.ayud})${d.dur ? `, duración ${d.dur.med} min (n=${d.dur.n})` : ""}${d.sangrado ? `, sangrado ${d.sangrado.med} ml` : ""}${d.litiasis ? `, litiasis ${d.litiasis.med} mm` : ""}${d.prostata ? `, próstata ${d.prostata.med} cc` : ""}${d.stoneFree ? `, stone free ${d.stoneFree.free}/${d.stoneFree.total}` : ""}${d.controlPostop ? `, control post-op favorable ${d.controlPostop.fav}/${d.controlPostop.total}` : ""}`),
+        ...met.detalleProc.map((d) => `- ${d.label}: ${d.n} ${T.abrevN} (${T.principal} ${d.cx}, ${T.ayudante} ${d.ayud})${d.dur ? `, duración ${d.dur.med} min (n=${d.dur.n})` : ""}${d.sangrado ? `, sangrado ${d.sangrado.med} ml` : ""}${d.litiasis ? `, litiasis ${d.litiasis.med} mm` : ""}${d.prostata ? `, próstata ${d.prostata.med} cc` : ""}${d.stoneFree ? `, stone free ${d.stoneFree.free}/${d.stoneFree.total}` : ""}${d.conversion?.total ? `, conversión a abierta ${d.conversion.si}/${d.conversion.total}` : ""}${d.controlPostop ? `, control post-op favorable ${d.controlPostop.fav}/${d.controlPostop.total}` : ""}`),
       ].join("\n");
       const res = await fetch(import.meta.env.VITE_CHAT_FUNCTION_URL, {
         method: "POST",
@@ -1923,7 +1934,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
         met.masFrecuente ? `Procedimiento más frecuente: ${met.masFrecuente.label} (${met.masFrecuente.n})` : "",
         "",
         "Por procedimiento:",
-        ...met.detalleProc.map(d => `• ${d.label}: ${d.n} (${T.principal} ${d.cx}, ${T.ayudante} ${d.ayud})${d.dur ? `, mediana ${d.dur.med} min (n=${d.dur.n})` : ""}${d.stoneFree ? `, stone free ${d.stoneFree.free}/${d.stoneFree.total}` : ""}`),
+        ...met.detalleProc.map(d => `• ${d.label}: ${d.n} (${T.principal} ${d.cx}, ${T.ayudante} ${d.ayud})${d.dur ? `, mediana ${d.dur.med} min (n=${d.dur.n})` : ""}${d.stoneFree ? `, stone free ${d.stoneFree.free}/${d.stoneFree.total}` : ""}${d.conversion?.total ? `, conversión a abierta ${d.conversion.si}/${d.conversion.total}` : ""}`),
       ];
       return lineas.filter(Boolean).join("\n");
     }
@@ -2466,6 +2477,24 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
             </div>
           )}
 
+          {met.conversion && (
+            <div style={{ ...card, borderLeft: "3px solid var(--primario)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <div style={{ fontSize: 30, fontWeight: 700, color: "var(--primario)", lineHeight: 1 }}>{met.conversion.total ? met.conversion.si : "—"}</div>
+                <div style={{ flex: 1, minWidth: 160 }}>
+                  <div style={{ fontSize: "var(--fs-2)", fontWeight: 700, color: "var(--texto)" }}>
+                    Conversión a cirugía abierta {met.conversion.total > 0 && <span style={{ fontWeight: 400, color: "var(--texto-ter)" }}>de {met.conversion.total} laparoscópica{met.conversion.total === 1 ? "" : "s"}{met.conversion.pct != null ? ` (${met.conversion.pct} %)` : ""}</span>}
+                  </div>
+                  <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)", marginTop: 2 }}>
+                    {met.conversion.falta > 0 ? `${met.conversion.falta} laparoscópica${met.conversion.falta === 1 ? "" : "s"} sin este dato: no se cuenta${met.conversion.falta === 1 ? "" : "n"}` : "Todas las laparoscópicas tienen el dato"}
+                  </div>
+                </div>
+                {met.conversion.si > 0 && <button onClick={() => abrirLista("Convertidas a cirugía abierta", (r) => L.estadoConversion(r) === "si")} style={{ ...btnSec, padding: "6px 12px", fontSize: "var(--fs-1)" }}>Ver convertidas</button>}
+                {met.conversion.falta > 0 && <button onClick={() => abrirLista("Laparoscópicas sin dato de conversión", (r) => L.estadoConversion(r) === "falta")} style={{ ...btnSec, padding: "6px 12px", fontSize: "var(--fs-1)" }}>Completar</button>}
+              </div>
+            </div>
+          )}
+
           <div style={card}>
             <div style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 8 }}>
               <div style={{ flex: 1, fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)" }}>
@@ -2526,6 +2555,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                               {d.sangrado && <Chip label="Sangrado" val={`${d.sangrado.med} ml`} sub={`n=${d.sangrado.n}`} />}
                               {d.litiasis && <Chip label="Litiasis" val={`${d.litiasis.med} mm`} sub={`n=${d.litiasis.n}`} />}
                               {d.prostata && <Chip label="Próstata" val={`${d.prostata.med} cc`} sub={`n=${d.prostata.n}`} />}
+                              {d.conversion?.total > 0 && <Chip label="Conversión" val={`${d.conversion.si}/${d.conversion.total}`} />}
                               {d.complIntra > 0 && <Chip label="Complic. intraop." val={d.complIntra} />}
                               {d.complPost > 0 && <Chip label="Complic. post-op" val={d.complPost} />}
                               {d.stoneFree && <Chip label="Stone free" val={`${d.stoneFree.free}/${d.stoneFree.total}`} ok />}

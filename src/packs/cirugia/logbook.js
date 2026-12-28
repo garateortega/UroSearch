@@ -103,6 +103,19 @@ function camposPatologia(t) {
   return { isup: false, peso, extension: null, margenes: reseccion, musculo: false, etiquetaPeso: "Peso de la pieza (g)" };
 }
 
+// ─── Conversión a cirugía abierta ───
+// "si" / "no": cirugía laparoscópica con el dato anotado. "falta": laparoscópica
+// sin anotar; se informa aparte y no baja la tasa. null: no corresponde. Una
+// convertida cuenta aunque se haya guardado como abdomen abierto.
+export function estadoConversion(r) {
+  const dato = r.extra?.conversion;
+  if (dato === "Sí") return "si";
+  const t = `${r.procedimiento || ""} ${r.intervencion || ""}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const laparoscopica = r.categoria === "Laparoscopía" || /laparosc|robotic|\bv?lap\b|colelap|apendilap|\bvlc\b|\btapp\b|\btep\b/.test(t);
+  if (!laparoscopica) return null;
+  return dato === "No" ? "no" : "falta";
+}
+
 export default {
   roles: ROLES_QUIRURGICOS,
   rolPrincipal: ROL_PRINCIPAL_QUIRURGICO,
@@ -126,6 +139,7 @@ export default {
   // Solo palabras que indican cáncer: colectomía o tiroidectomía también se hacen por causa benigna.
   regexOncologica: /tumor|cancer|neoplasia|oncolog|carcinoma|sarcoma|linfoma|melanoma|metasta|malign|whipple/,
   camposPatologia,
+  estadoConversion,
   musculoMuestra: [],
   campos: { litiasis: false, prostata: false, isup: false, stoneFree: false },
   cateteres: false,
