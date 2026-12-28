@@ -43,6 +43,7 @@ import { MARCA, svgLogoCamvebra } from "./marca";   // Camvebra · paso 1: nombr
 import { packDelUsuario, fijarUsuarioActivo, esp } from "./packs";   // Camvebra · pasos 2 y 3: especialidad del usuario y su logbook
 import { aplicarIdentidad } from "./identidades";   // Camvebra · paso 4c: nombre, ícono y colores de la especialidad
 import { puedeEditarPaciente, puedeEditarRegistro, esAnestesia, datosEspecialidad } from "./multiespecialidad";   // Camvebra: grupos con varias especialidades
+import { ScorePesos, ScoreASA, ScoreTokyo } from "./ScoresCirugia";
 import { MultiespecialidadEquipo, EtiquetaEspecialidad, EspecialidadesACargo, NotaInterconsulta, EspecialidadesExtraAdmin, SelectorEspecialidad, AvisoSoloObserva, LogisticaCirugia, IngresoLectura } from "./GruposMultiespecialidad";
 import { AnunciosAdmin, ultimoAnuncioPara } from "./anunciosCamvebra";   // Camvebra: anuncios por especialidad
 
@@ -137,6 +138,13 @@ function useBackClose(active, onClose) {
     };
   }, []);
 }
+
+// Biblioteca según la especialidad: urología usa lo de este archivo; las demás,
+// lo que traiga su pack (src/packs/<especialidad>/contenido.js), o nada.
+const SIN_CONTENIDO = { scores: [], cirugias: [], categorias: ["Todas"], temas: [], adjetivo: "clínicos" };
+const biblioteca = () => esp().esUrologia
+  ? { scores: SCORES, cirugias: PROTOCOLOS_CIRUGIAS, categorias: CATEGORIAS_CIRUGIAS, temas: TOPICS, adjetivo: "urológicos" }
+  : esp().contenido || SIN_CONTENIDO;
 
 const TOPICS = [
   { id: "cancer", label: "Cáncer urológico", subtopics: ["Cáncer de próstata", "Cáncer renal", "Cáncer de vejiga", "Cáncer testicular"] },
@@ -3913,10 +3921,11 @@ function ProtocolosPanel({ currentUser, isAdmin, contexto, equipos = [] }) {
 
 function ScoresPanel() {
   const [abierto, setAbierto] = useState(null);
-  const score = SCORES.find(s => s.id === abierto);
+  const { scores, adjetivo } = biblioteca();
+  const score = scores.find(s => s.id === abierto);
   useBackClose(!!abierto, () => setAbierto(null));
   useEffect(() => {
-    const f = () => { const id = tomarApertura("score"); if (id && SCORES.some((s) => s.id === id)) setAbierto(id); };
+    const f = () => { const id = tomarApertura("score"); if (id && biblioteca().scores.some((s) => s.id === id)) setAbierto(id); };
     f();
     window.addEventListener("uro-apertura", f);
     return () => window.removeEventListener("uro-apertura", f);
@@ -3931,6 +3940,10 @@ function ScoresPanel() {
         {score.tipo === "suma" && <ScoreSuma score={score} />}
         {score.tipo === "checks" && <ScoreChecks score={score} />}
         {score.tipo === "tnm" && <TnmViewer score={score} />}
+        {score.tipo === "pesos" && <ScorePesos score={score} />}
+        {score.tipo === "asa" && <ScoreASA />}
+        {score.tipo === "tokyo" && <ScoreTokyo />}
+        {score.fuente && <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginTop: 10, lineHeight: 1.5 }}>{score.fuente}</div>}
         {score.id === "damico" && <ScoreDAmico />}
         {score.id === "renal" && <ScoreRENAL />}
         {score.id === "padua" && <ScorePADUA />}
@@ -3944,9 +3957,9 @@ function ScoresPanel() {
 
   return (
     <div style={{ padding: "16px", flex: 1, overflowY: "auto" }}>
-      <div style={{ fontSize: "var(--fs-2)", color: "var(--texto-sec)", marginBottom: 12 }}>Calculadoras de los principales scores urológicos</div>
+      <div style={{ fontSize: "var(--fs-2)", color: "var(--texto-sec)", marginBottom: 12 }}>Calculadoras de los principales scores {adjetivo}</div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {[...SCORES].sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" })).map(s => (
+        {[...scores].sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" })).map(s => (
           <div key={s.id} onClick={() => setAbierto(s.id)} style={{ background: "var(--superficie)", border: "0.5px solid var(--borde)", borderRadius: 10, padding: "13px 14px", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <div>
               <div style={{ fontSize: "var(--fs-3)", fontWeight: 600, color: "var(--texto)" }}>{s.nombre}</div>
@@ -3956,7 +3969,8 @@ function ScoresPanel() {
           </div>
         ))}
       </div>
-      <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginTop: 14, lineHeight: 1.5 }}>Falta el nomograma de Briganti (invasión ganglionar en cáncer de próstata): requiere los coeficientes de una versión específica (2012/2019). Si me dices cuál usas, lo agrego.</div>
+      {esp().esUrologia && <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginTop: 14, lineHeight: 1.5 }}>Falta el nomograma de Briganti (invasión ganglionar en cáncer de próstata): requiere los coeficientes de una versión específica (2012/2019). Si me dices cuál usas, lo agrego.</div>}
+      {!esp().esUrologia && <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginTop: 14, lineHeight: 1.5 }}>Los scores apoyan la decisión clínica; no reemplazan la evaluación de cada paciente.</div>}
     </div>
   );
 }
@@ -8813,18 +8827,22 @@ const PROTOCOLOS_CIRUGIAS = [
 const CATEGORIAS_CIRUGIAS = ["Todas", "Oncología", "Litiasis", "Derivaciones", "Trasplante", "Funcional", "Otras"];
 
 function CirugiasBiblioteca() {
-  const [seleccionado, setSeleccionado] = usePersistedState("uro_cir_sel", null);
+  const { cirugias, categorias, adjetivo } = biblioteca();
+  const [guardada, setSeleccionado] = usePersistedState("uro_cir_sel", null);
+  // Se guarda entre visitas: si es de otra especialidad, no se abre.
+  const seleccionado = guardada && cirugias.some((p) => p.id === guardada.id) ? guardada : null;
   useBackClose(!!seleccionado, () => setSeleccionado(null));
   const [busqueda, setBusqueda] = useState("");
-  const [filtro, setFiltro] = usePersistedState("uro_cir_filtro", "Todas");
+  const [filtroGuardado, setFiltro] = usePersistedState("uro_cir_filtro", "Todas");
+  const filtro = categorias.includes(filtroGuardado) ? filtroGuardado : "Todas";
   useEffect(() => {
-    const f = () => { const id = tomarApertura("tecnica"); const p = id && PROTOCOLOS_CIRUGIAS.find((x) => String(x.id) === String(id)); if (p) setSeleccionado(p); };
+    const f = () => { const id = tomarApertura("tecnica"); const p = id && biblioteca().cirugias.find((x) => String(x.id) === String(id)); if (p) setSeleccionado(p); };
     f();
     window.addEventListener("uro-apertura", f);
     return () => window.removeEventListener("uro-apertura", f);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const filtrados = PROTOCOLOS_CIRUGIAS.filter(p => {
+  const filtrados = cirugias.filter(p => {
     const matchCat = filtro === "Todas" || p.categoria === filtro;
     const q = busqueda.toLowerCase().trim();
     const matchQ = !q || p.titulo.toLowerCase().includes(q) || p.descripcion.toLowerCase().includes(q);
@@ -8870,11 +8888,11 @@ function CirugiasBiblioteca() {
 
   return (
     <div style={{padding:"16px",flex:1,overflowY:"auto"}}>
-      <div style={{marginBottom:14}}>        <div style={{fontSize:"var(--fs-2)",color:"var(--texto-sec)"}}>{PROTOCOLOS_CIRUGIAS.length} procedimientos urológicos estándar</div>
+      <div style={{marginBottom:14}}>        <div style={{fontSize:"var(--fs-2)",color:"var(--texto-sec)"}}>{cirugias.length} procedimientos {adjetivo} estándar</div>
       </div>
       <input value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Buscar cirugía..." style={{...inputStyle, marginBottom:8}}/>
       <div style={{display:"flex",gap:5,flexWrap:"wrap",marginBottom:14}}>
-        {CATEGORIAS_CIRUGIAS.map(c => (
+        {categorias.map(c => (
           <button key={c} onClick={()=>setFiltro(c)} style={{padding:"4px 10px",fontSize:"var(--fs-0)",fontWeight:filtro===c?500:400,borderRadius:14,cursor:"pointer",border:filtro===c?"none":"0.5px solid var(--borde)",background:filtro===c?"var(--primario)":"var(--superficie)",color:filtro===c?"var(--texto-inv)":"var(--texto-sec)"}}>{c}</button>
         ))}
       </div>
@@ -8907,9 +8925,9 @@ function ConocimientoHub({ conocimiento, setConocimiento, isAdmin, currentUser, 
   <div style={{padding:"16px",flex:1,overflowY:"auto"}}>
     {/* MAPAS PRECARGADOS */}
     <div style={{marginBottom:16}}>
-      {esp().esUrologia && <div style={{fontSize:"var(--fs-2)",fontWeight:500,color:"var(--texto-sec)",marginBottom:10}}>Mapas precargados</div>}
+      {biblioteca().temas.length > 0 && <div style={{fontSize:"var(--fs-2)",fontWeight:500,color:"var(--texto-sec)",marginBottom:10}}>{esp().esUrologia ? "Mapas precargados" : "Temas sugeridos"}</div>}
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:8}}>
-        {(esp().esUrologia ? TOPICS : []).map(t => (
+        {biblioteca().temas.map(t => (
           <div key={t.id}>
             <button onClick={() => setTopicOpen(topicOpen===t.id ? null : t.id)} style={{width:"100%",padding:"8px 10px",fontSize:"var(--fs-1)",fontWeight:500,textAlign:"left",background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:8,color:"var(--texto)",cursor:"pointer",borderBottomLeftRadius:topicOpen===t.id ? 0 : 8,borderBottomRightRadius:topicOpen===t.id ? 0 : 8}}>{t.label} {topicOpen===t.id ? "▲" : "▼"}</button>
             {topicOpen===t.id && (
@@ -19159,7 +19177,7 @@ if (imgsResult.ok) {
    return false;
  };
  const fuentesApertura = () => ({
-   listarProtocolos, videos, cirugias: PROTOCOLOS_CIRUGIAS, scores: SCORES, puede: puedeAbrir,
+   listarProtocolos, videos, cirugias: biblioteca().cirugias, scores: biblioteca().scores, puede: puedeAbrir,
    secciones: async (u, c) => ((await cargarSeguimiento(u, c)).secciones || []),
  });
  const abrirResultado = (r) => {
@@ -19614,11 +19632,11 @@ if (!currentUser) {
       titulo: "Biblioteca",
       secciones: [
         ...(!fnOculta(config, "biblio:protocolos") ? [["protocolos", "📘 Protocolos"]] : []),
-        ...(esp().esUrologia ? [["cirugias", "🔪 Cirugías"]] : []),   // biblioteca de cirugías urológicas
+        ...(biblioteca().cirugias.length ? [["cirugias", "🔪 Cirugías"]] : []),   // biblioteca de cirugías de la especialidad
         ...(!fnOculta(config, "biblio:videos") ? [["videos", "📚 Videos"]] : []),
         ...(!fnOculta(config, "biblio:preguntas") ? [["preguntas", "❓ Preguntas"]] : []),
         ...(esp().esUrologia && !fnOculta(config, "biblio:medicamentos") ? [["medicamentos", "💊 Medicamentos"]] : []),
-        ...(esp().esUrologia && !fnOculta(config, "biblio:scores") ? [["scores", "🧮 Scores"]] : []),
+        ...(biblioteca().scores.length && !fnOculta(config, "biblio:scores") ? [["scores", "🧮 Scores"]] : []),
         ...(isAdmin ? [["documentos", "📄 Documentos"]] : []),
         ...(isAdmin ? [["imagenes", "🖼 Imágenes del chat"]] : []),
       ],

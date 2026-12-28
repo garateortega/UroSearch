@@ -50,6 +50,7 @@ export function packDelUsuario(usuario) {
 //   esUrologia:   si se muestran los contenidos de urología (scores, mapas…)
 //   Nombre:       "Urología", "Medicina Interna"… o "" si no hay una clara
 //   de:           " de urología", " de medicina interna"… o ""
+//   contenido (opcional): scores, cirugías y temas de la Biblioteca
 //   preguntas, ejemploAbrir (opcionales): ejemplos de la portada del chat
 //   especialista: "médico urólogo", "médico especialista en …"
 let usuarioActivo = null;

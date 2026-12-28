@@ -1,6 +1,7 @@
 // Pack de cirugía general (SurgicSearch y cirujanos en Camvebra): logbook,
 // textos y preguntas sugeridas del chat.
 import logbook from "./logbook";
+import contenido from "./contenido";
 
 // Se muestran al azar en la portada del chat, junto a las de servicio.
 const PREGUNTAS = [
@@ -27,6 +28,7 @@ export default {
   textosApp: {
     esUrologia: false, Nombre: "Cirugía", de: " de cirugía", especialista: "médico cirujano",
     preguntas: PREGUNTAS,
+    contenido,
     ejemploAbrir: "«abre el protocolo de apendicitis»",
   },
 };
