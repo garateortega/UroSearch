@@ -1,5 +1,5 @@
 // ============================================================
-// SCORES DE LOS PACKS (calculadoras): cirugía y anestesiología
+// SCORES DE LOS PACKS (calculadoras): cirugía, anestesiología y medicina interna
 // Los datos están en packs/<especialidad>/contenido.js. ASA y Tokyo parten sin
 // resultado: no se muestra una clase que nadie ha marcado.
 // ============================================================
@@ -8,13 +8,17 @@ import { useState } from "react";
 const caja = { background: "var(--fondo-suave)", border: "0.5px solid var(--borde)", borderRadius: 10, padding: 14, textAlign: "center", marginTop: 14 };
 const pendiente = { fontSize: "var(--fs-2)", color: "var(--texto-sec)" };
 
+// Con coma decimal y signo: +1,5 · −2 (Wells).
+const coma = (n) => String(n).replace("-", "−").replace(".", ",");
+const conSigno = (n) => (n > 0 ? "+" : "") + coma(n);
+
 function Casilla({ activa, onClick, children, peso }) {
   return (
     <button type="button" role="checkbox" aria-checked={activa} onClick={onClick}
       style={{ display: "flex", alignItems: "center", gap: 9, width: "100%", textAlign: "left", padding: "10px 11px", borderRadius: 8, cursor: "pointer", background: activa ? "var(--exito-bg)" : "var(--superficie)", border: "0.5px solid " + (activa ? "var(--exito-borde)" : "var(--borde)") }}>
       <span aria-hidden="true" style={{ width: 17, height: 17, borderRadius: 4, flexShrink: 0, border: "1px solid " + (activa ? "var(--exito)" : "var(--borde)"), background: activa ? "var(--exito)" : "transparent", color: "var(--texto-inv)", fontSize: "var(--fs-1)", display: "flex", alignItems: "center", justifyContent: "center" }}>{activa ? "✓" : ""}</span>
       <span style={{ flex: 1, fontSize: "var(--fs-2)", color: "var(--texto)" }}>{children}</span>
-      {peso != null && <span style={{ fontSize: "var(--fs-0)", fontWeight: 600, color: "var(--texto-ter)" }}>+{peso}</span>}
+      {peso != null && <span style={{ fontSize: "var(--fs-0)", fontWeight: 600, color: "var(--texto-ter)" }}>{conSigno(peso)}</span>}
     </button>
   );
 }
@@ -27,7 +31,7 @@ export function ScorePesos({ score }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       {score.items.map(([texto, peso], i) => <Casilla key={texto} activa={on[i]} peso={peso} onClick={() => setOn((p) => alternar(p, i))}>{texto}</Casilla>)}
       <div style={caja}>
-        <div style={{ fontSize: 28, fontWeight: 700, color: "var(--primario)" }}>{total}<span style={{ fontSize: 16, color: "var(--texto-sec)" }}> / {score.max}</span></div>
+        <div style={{ fontSize: 28, fontWeight: 700, color: "var(--primario)" }}>{coma(total)}<span style={{ fontSize: 16, color: "var(--texto-sec)" }}> / {score.max}</span></div>
         <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginTop: 2 }}>{score.interpretar(total)}</div>
       </div>
     </div>
@@ -99,7 +103,8 @@ export function ScoreTokyo() {
   );
 }
 
-// Una opción por grupo (ARISCAT, Aldrete). No da resultado hasta responder todo.
+// Una opción por grupo (ARISCAT, Aldrete, NEWS2). No da resultado hasta responder
+// todo. `interpretar` recibe el total, los puntos de cada grupo y la opción elegida.
 export function ScoreGrupos({ score }) {
   const [sel, setSel] = useState(() => score.grupos.map(() => null));
   const faltan = sel.filter((v) => v === null).length;
@@ -123,9 +128,49 @@ export function ScoreGrupos({ score }) {
         {faltan > 0 ? <div style={pendiente}>{faltan === 1 ? "Falta 1 respuesta" : `Faltan ${faltan} respuestas`}</div> : (
           <>
             <div style={{ fontSize: 28, fontWeight: 700, color: "var(--primario)" }}>{total}{score.max && <span style={{ fontSize: 16, color: "var(--texto-sec)" }}> / {score.max}</span>}</div>
-            <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginTop: 2 }}>{score.interpretar(total)}</div>
+            <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginTop: 2 }}>{score.interpretar(total, score.grupos.map(([, ops], i) => ops[sel[i]][1]), sel)}</div>
           </>
         )}
+      </div>
+    </div>
+  );
+}
+
+// Score con fórmula (MELD 3.0): campos numéricos con coma o punto. No calcula si
+// falta un dato o si está fuera de un rango posible.
+export function ScoreNumeros({ score }) {
+  const [val, setVal] = useState(() => Object.fromEntries(score.campos.map((c) => [c.id, ""])));
+  const [ops, setOps] = useState(() => Object.fromEntries((score.opciones || []).map((o) => [o.id, false])));
+  const leer = (c) => {
+    const t = val[c.id].trim().replace(",", ".");
+    if (!t) return null;
+    const n = /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+    return n >= c.min && n <= c.max ? n : NaN;
+  };
+  const datos = Object.fromEntries(score.campos.map((c) => [c.id, leer(c)]));
+  const faltan = score.campos.filter((c) => datos[c.id] === null).length;
+  const listo = score.campos.every((c) => datos[c.id] !== null && !Number.isNaN(datos[c.id]));
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {score.campos.map((c) => {
+        const malo = Number.isNaN(datos[c.id]);
+        return (
+          <label key={c.id} style={{ display: "block" }}>
+            <span style={{ display: "block", fontSize: "var(--fs-1)", fontWeight: 600, color: "var(--texto-sec)", marginBottom: 4 }}>{c.label}{c.unidad && ` (${c.unidad})`}</span>
+            <input type="text" inputMode="decimal" autoComplete="off" value={val[c.id]} aria-invalid={malo} onChange={(e) => { const v = e.target.value; setVal((p) => ({ ...p, [c.id]: v })); }}
+              style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", fontSize: 16, borderRadius: 8, color: "var(--texto)", background: "var(--superficie)", border: "0.5px solid " + (malo ? "var(--peligro)" : "var(--borde)") }} />
+            {malo && <span style={{ display: "block", fontSize: "var(--fs-0)", color: "var(--peligro)", marginTop: 3 }}>Revisa el valor: se espera entre {coma(c.min)} y {coma(c.max)}</span>}
+          </label>
+        );
+      })}
+      {(score.opciones || []).map((o) => <Casilla key={o.id} activa={ops[o.id]} onClick={() => setOps((p) => ({ ...p, [o.id]: !p[o.id] }))}>{o.label}</Casilla>)}
+      <div style={caja}>
+        {listo ? (
+          <>
+            <div style={{ fontSize: 28, fontWeight: 700, color: "var(--primario)" }}>{coma(score.calcular({ ...datos, ...ops }))}</div>
+            <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginTop: 2 }}>{score.interpretar()}</div>
+          </>
+        ) : <div style={pendiente}>{faltan === 0 ? "Revisa los valores marcados" : faltan === 1 ? "Falta 1 dato" : `Faltan ${faltan} datos`}</div>}
       </div>
     </div>
   );
