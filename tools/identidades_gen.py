@@ -12,6 +12,7 @@ ESP = [  # id, nombre, área, color del catálogo, patrón para reconocer la esp
   ("neurologia", "NeuroSearch",    "Neurología",                       "#02999e", r"neurol|neurocir"),
   ("traumatologia","TraumaSearch", "Traumatología y Ortopedia",        "#775caa", r"traumat|ortop"),
   ("dermatologia","DermaSearch",   "Dermatología",                     "#4380c4", r"dermat"),
+  ("psiquiatria_infantil","InfantSearch","Psiquiatría Infantil y del Adolescente","#a347ba", r"psiqui.*(infan|adolesc|pediat|nin[oa]s)"),
   ("pediatria",  "PediSearch",     "Pediatría",                        "#faaf06", r"pediat|neonat"),
   ("anestesia",  "AnestheSearch",  "Anestesiología",                   "#fe634a", r"anestes"),
   ("psiquiatria","PsiquiSearch",   "Psiquiatría",                      "#5090d4", r"psiqui"),
@@ -25,6 +26,9 @@ ESP = [  # id, nombre, área, color del catálogo, patrón para reconocer la esp
   ("oncologia",  "OncoSearch",     "Oncología",                        "#689a4c", r"oncol"),
   ("radiologia", "RadioSearch",    "Radiología",                       "#4789cd", r"radiol|imagenol"),
   ("medicina_interna","MediSearch","Medicina Interna",                 "#3f51b5", r"medicina interna|internista"),
+  ("urgencia",   "UrgenSearch",    "Medicina de Urgencia",             "#e65100", r"urgenci"),
+  ("familiar",   "FamilySearch",  "Medicina Familiar",                "#00897b", r"familiar"),
+  ("patologia",  "PatoSearch",   "Anatomía Patológica",              "#ad1457", r"anatomia patol|patolog"),
 ]
 
 def hx(c): c = c.lstrip("#"); return tuple(int(c[i:i+2], 16) / 255 for i in (0, 2, 4))
@@ -191,6 +195,23 @@ def glifo(id_, O, C):
                 + circ(17, 11.4, 1.7, fill=O) + circ(31.8, 11.4, 1.7, fill=O)
                 + P("M24.4 29.4 V32.4 C24.4 37.4 29 38.8 32.4 37.2", stroke=O, stroke_width=2.2, **L)
                 + circ(34.6, 33.2, 4.3, fill=C, stroke=O, stroke_width=2) + circ(34.6, 33.2, 1.5, fill=O))
+    if id_ == "urgencia":   # estrella de seis puntas con un pulso
+        brazos = "".join(f'<rect x="21.6" y="10.6" width="6.8" height="28.8" rx="1.4" fill="{O}" transform="rotate({a} 25 25)"/>' for a in (0, 60, 120))
+        return brazos + P("M15.6 25 H20.6 L22.8 20.4 L26 30 L28.2 25 H34.4", stroke=W, stroke_width=2, **L)
+    if id_ == "familiar":   # casa con dos adultos y un niño
+        def persona(x, y, r, c):
+            a = r * 1.5
+            return circ(x, y, r, fill=c) + P(f"M{x - a:.1f} {y + r * 4:.1f} V{y + r * 2.7:.1f} A{a:.1f} {a:.1f} 0 0 1 {x + a:.1f} {y + r * 2.7:.1f} V{y + r * 4:.1f} Z", fill=c)
+        return (P("M9.8 24.4 L25 11 L40.2 24.4", stroke=O, stroke_width=2.4, **L) + P("M13.6 21.6 V38.6 H36.4 V21.6", stroke=O, stroke_width=2.2, **L)
+                + persona(19.4, 25.4, 2.4, O) + persona(30.6, 25.4, 2.4, O) + persona(25, 29.6, 1.8, C))
+    if id_ == "psiquiatria_infantil":   # cabeza de niño con un corazón
+        return (circ(25, 25.6, 13, fill=W, stroke=O, stroke_width=2.1) + P("M24.2 12.8 C22 8.8 28.6 7.8 27.4 12", stroke=O, stroke_width=1.8, **L)
+                + P("M12.2 24 C9.6 23.6 9.6 28.6 12.4 28.2", stroke=O, stroke_width=1.8, **L) + P("M37.8 24 C40.4 23.6 40.4 28.6 37.6 28.2", stroke=O, stroke_width=1.8, **L)
+                + P("M25 33.4 C18.6 29 17 25.8 18.6 23 C20.1 20.5 23.3 20.8 25 23.2 C26.7 20.8 29.9 20.5 31.4 23 C33 25.8 31.4 29 25 33.4 Z", fill=C, stroke=O, stroke_width=1.5, stroke_linejoin="round"))
+    if id_ == "patologia":   # microscopio
+        return (P("M20.4 12.6 L25.6 10.6 L31.2 25 L26 27 Z", fill=O) + rect(27, 27, 4.2, 3, rx=0.8, fill=C, transform="rotate(-21 29 28.5)")
+                + P("M29.6 17.4 C38 19.4 39.4 30.4 32.4 36.2", stroke=O, stroke_width=2.4, **L) + rect(17.4, 31, 13.4, 2.2, rx=1, fill=C)
+                + rect(14.6, 36, 21.4, 3.2, rx=1.5, fill=O))
     raise KeyError(id_)
 
 # Logo propio de SurgicSearch (el mismo de marcas/surgicsearch/favicon.svg).

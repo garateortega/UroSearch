@@ -400,7 +400,7 @@ function FormCateterOrden({ accion, terminar, currentUser }) {
 const HECHO = {
   protocolos: (r) => `«${r.titulo}» quedó arriba en Protocolos; toca Abrir para ver el archivo.`,
   videos: (r) => `Reproduciendo «${r.titulo}».`,
-  cirugias: (r) => `Abrí «${r.titulo}» en Biblioteca › Cirugías.`,
+  cirugias: (r) => `Abrí «${r.titulo}» en Biblioteca › ${r.seccion || "Cirugías"}.`,
   scores: (r) => `Abrí la calculadora ${r.titulo}.`,
   paciente: (r) => `Abrí la ficha de ${r.titulo}.`,
   seguimiento: (r) => `Abrí «${r.titulo}» en Seguimiento.`,

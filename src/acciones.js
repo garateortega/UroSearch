@@ -422,7 +422,7 @@ export async function resolverApertura(ap, { userId, contexto, fuentes }) {
     const s = Math.max(puntuar(q, titulo), 0.75 * puntuar(q, titulo, ...resto));
     // El título idéntico a lo pedido gana: «abre el IPSS» es IPSS, no IPSS-QoL.
     const exacto = compacto(titulo) === compacto(q.join(""));
-    if (s >= 0.5) res.push({ id: String(it.id), titulo, detalle: resto[0] || "", sub, seccion: ETIQUETA[sub], puntaje: s + (exacto ? 0.05 : 0), exacto, destino: aDestino(it) });
+    if (s >= 0.5) res.push({ id: String(it.id), titulo, detalle: resto[0] || "", sub, seccion: (sub === "cirugias" && fuentes.nombreCirugias) || ETIQUETA[sub], puntaje: s + (exacto ? 0.05 : 0), exacto, destino: aDestino(it) });
   });
   // Dónde buscar: lo que se nombró; «protocolo» también abarca las técnicas de
   // Cirugías, y sin nada nombrado se prueba con scores y pacientes.

@@ -43,7 +43,7 @@ import { MARCA, svgLogoCamvebra } from "./marca";   // Camvebra · paso 1: nombr
 import { packDelUsuario, fijarUsuarioActivo, esp } from "./packs";   // Camvebra · pasos 2 y 3: especialidad del usuario y su logbook
 import { aplicarIdentidad } from "./identidades";   // Camvebra · paso 4c: nombre, ícono y colores de la especialidad
 import { puedeEditarPaciente, puedeEditarRegistro, esAnestesia, datosEspecialidad } from "./multiespecialidad";   // Camvebra: grupos con varias especialidades
-import { ScorePesos, ScoreASA, ScoreTokyo } from "./ScoresCirugia";
+import { ScorePesos, ScoreASA, ScoreTokyo, ScoreGrupos } from "./ScoresCirugia";
 import { MultiespecialidadEquipo, EtiquetaEspecialidad, EspecialidadesACargo, NotaInterconsulta, EspecialidadesExtraAdmin, SelectorEspecialidad, AvisoSoloObserva, LogisticaCirugia, IngresoLectura } from "./GruposMultiespecialidad";
 import { AnunciosAdmin, ultimoAnuncioPara } from "./anunciosCamvebra";   // Camvebra: anuncios por especialidad
 
@@ -145,6 +145,10 @@ const SIN_CONTENIDO = { scores: [], cirugias: [], categorias: ["Todas"], temas: 
 const biblioteca = () => esp().esUrologia
   ? { scores: SCORES, cirugias: PROTOCOLOS_CIRUGIAS, categorias: CATEGORIAS_CIRUGIAS, temas: TOPICS, adjetivo: "urológicos" }
   : esp().contenido || SIN_CONTENIDO;
+// Nombres de la sección «Cirugías» de la Biblioteca. Un pack puede traer los suyos
+// (`seccion`): anestesiología la llama «Técnicas».
+const SECCION_CIRUGIAS = { icono: "🔪", nombre: "Cirugías", volver: "← Volver a cirugías", buscar: "Buscar cirugía...", cuenta: null, preparacion: "📋 Preparación pre-operatoria", tecnica: "🔪 Técnica quirúrgica", despues: "🛌 Manejo postoperatorio" };
+const seccionCirugias = () => biblioteca().seccion || SECCION_CIRUGIAS;
 
 const TOPICS = [
   { id: "cancer", label: "Cáncer urológico", subtopics: ["Cáncer de próstata", "Cáncer renal", "Cáncer de vejiga", "Cáncer testicular"] },
@@ -3943,6 +3947,7 @@ function ScoresPanel() {
         {score.tipo === "pesos" && <ScorePesos score={score} />}
         {score.tipo === "asa" && <ScoreASA />}
         {score.tipo === "tokyo" && <ScoreTokyo />}
+        {score.tipo === "grupos" && <ScoreGrupos score={score} />}
         {score.fuente && <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginTop: 10, lineHeight: 1.5 }}>{score.fuente}</div>}
         {score.id === "damico" && <ScoreDAmico />}
         {score.id === "renal" && <ScoreRENAL />}
@@ -8828,9 +8833,10 @@ const CATEGORIAS_CIRUGIAS = ["Todas", "Oncología", "Litiasis", "Derivaciones", 
 
 function CirugiasBiblioteca() {
   const { cirugias, categorias, adjetivo } = biblioteca();
+  const T = seccionCirugias();
   const [guardada, setSeleccionado] = usePersistedState("uro_cir_sel", null);
   // Se guarda entre visitas: si es de otra especialidad, no se abre.
-  const seleccionado = guardada && cirugias.some((p) => p.id === guardada.id) ? guardada : null;
+  const seleccionado = (guardada && cirugias.find((p) => p.id === guardada.id)) || null;
   useBackClose(!!seleccionado, () => setSeleccionado(null));
   const [busqueda, setBusqueda] = useState("");
   const [filtroGuardado, setFiltro] = usePersistedState("uro_cir_filtro", "Todas");
@@ -8860,37 +8866,46 @@ function CirugiasBiblioteca() {
     );
     return (
       <div style={{padding:"16px",flex:1,overflowY:"auto"}}>
-        <button onClick={()=>setSeleccionado(null)} style={{background:"none",border:"none",color:"var(--texto-sec)",fontSize:"var(--fs-2)",cursor:"pointer",marginBottom:12,padding:0}}>← Volver a cirugías</button>
+        <button onClick={()=>setSeleccionado(null)} style={{background:"none",border:"none",color:"var(--texto-sec)",fontSize:"var(--fs-2)",cursor:"pointer",marginBottom:12,padding:0}}>{T.volver}</button>
         <div style={{background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"16px",marginBottom:14}}>
           <div style={{fontSize:"var(--fs-0)",fontWeight:500,color:"var(--primario)",marginBottom:4}}>{seleccionado.categoria}</div>
           <div style={{fontSize:18,fontWeight:600,color:"var(--texto)",marginBottom:8}}>{seleccionado.titulo}</div>
           <div style={{fontSize:"var(--fs-2)",color:"var(--texto-sec)",lineHeight:1.5,marginBottom:10}}>{seleccionado.descripcion}</div>
-          <div style={{display:"flex",gap:14,fontSize:"var(--fs-0)",color:"var(--texto-ter)",paddingTop:8,borderTop:"0.5px solid var(--fondo)"}}>
+          {seleccionado.duracion && <div style={{display:"flex",gap:14,fontSize:"var(--fs-0)",color:"var(--texto-ter)",paddingTop:8,borderTop:"0.5px solid var(--fondo)"}}>
             <span>⏱ Duración: <strong style={{color:"var(--texto)"}}>{seleccionado.duracion}</strong></span>
             <span>💉 Anestesia: <strong style={{color:"var(--texto)"}}>{seleccionado.anestesia}</strong></span>
-          </div>
+          </div>}
         </div>
+        {seleccionado.tipo === "crisis" ? (
+          <div style={{background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"16px"}}>
+            <Section titulo="👁 Reconocer" items={seleccionado.reconocer} color="var(--alerta)"/>
+            <Section titulo="⚡ Actuar" items={seleccionado.actuar} color="var(--peligro)"/>
+            <Section titulo="🛌 Después" items={seleccionado.despues}/>
+          </div>
+        ) : (<>
         <div style={{background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"16px",marginBottom:14}}>
           <Section titulo="✓ Indicaciones" items={seleccionado.indicaciones} color="var(--exito)"/>
           <Section titulo="✗ Contraindicaciones" items={seleccionado.contraindicaciones} color="var(--peligro)"/>
         </div>
         <div style={{background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"16px",marginBottom:14}}>
-          <Section titulo="📋 Preparación pre-operatoria" items={seleccionado.preparacion}/>
-          <Section titulo="🔪 Técnica quirúrgica" items={seleccionado.tecnica}/>
-          <Section titulo="🛌 Manejo postoperatorio" items={seleccionado.postoperatorio}/>
+          <Section titulo={T.preparacion} items={seleccionado.preparacion}/>
+          <Section titulo={T.tecnica} items={seleccionado.tecnica}/>
+          <Section titulo={T.despues} items={seleccionado.postoperatorio}/>
         </div>
         <div style={{background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"16px"}}>
           <Section titulo="⚠️ Complicaciones potenciales" items={seleccionado.complicaciones} color="var(--alerta)"/>
         </div>
+        </>)}
+        {seleccionado.fuente && <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",marginTop:12,lineHeight:1.5}}>Fuente: {seleccionado.fuente} Apoya la decisión clínica; prima el protocolo de tu servicio.</div>}
       </div>
     );
   }
 
   return (
     <div style={{padding:"16px",flex:1,overflowY:"auto"}}>
-      <div style={{marginBottom:14}}>        <div style={{fontSize:"var(--fs-2)",color:"var(--texto-sec)"}}>{cirugias.length} procedimientos {adjetivo} estándar</div>
+      <div style={{marginBottom:14}}>        <div style={{fontSize:"var(--fs-2)",color:"var(--texto-sec)"}}>{T.cuenta ? `${cirugias.length} ${T.cuenta}` : <>{cirugias.length} procedimientos {adjetivo} estándar</>}</div>
       </div>
-      <input value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Buscar cirugía..." style={{...inputStyle, marginBottom:8}}/>
+      <input value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder={T.buscar} style={{...inputStyle, marginBottom:8}}/>
       <div style={{display:"flex",gap:5,flexWrap:"wrap",marginBottom:14}}>
         {categorias.map(c => (
           <button key={c} onClick={()=>setFiltro(c)} style={{padding:"4px 10px",fontSize:"var(--fs-0)",fontWeight:filtro===c?500:400,borderRadius:14,cursor:"pointer",border:filtro===c?"none":"0.5px solid var(--borde)",background:filtro===c?"var(--primario)":"var(--superficie)",color:filtro===c?"var(--texto-inv)":"var(--texto-sec)"}}>{c}</button>
@@ -8905,10 +8920,10 @@ function CirugiasBiblioteca() {
               <div style={{fontSize:"var(--fs-xs)",fontWeight:500,color:"var(--primario)",marginBottom:4,textTransform:"uppercase",letterSpacing:"0.3px"}}>{p.categoria}</div>
               <div style={{fontSize:"var(--fs-2)",fontWeight:500,color:"var(--texto)",marginBottom:6}}>{p.titulo}</div>
               <div style={{fontSize:"var(--fs-0)",color:"var(--texto-sec)",lineHeight:1.4,marginBottom:8,overflow:"hidden",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical"}}>{p.descripcion}</div>
-              <div style={{display:"flex",gap:8,fontSize:"var(--fs-xs)",color:"var(--texto-ter)"}}>
+              {p.duracion && <div style={{display:"flex",gap:8,fontSize:"var(--fs-xs)",color:"var(--texto-ter)"}}>
                 <span>⏱ {p.duracion}</span>
                 <span>💉 {p.anestesia}</span>
-              </div>
+              </div>}
             </div>
           ))}
         </div>
@@ -19177,7 +19192,7 @@ if (imgsResult.ok) {
    return false;
  };
  const fuentesApertura = () => ({
-   listarProtocolos, videos, cirugias: biblioteca().cirugias, scores: biblioteca().scores, puede: puedeAbrir,
+   listarProtocolos, videos, cirugias: biblioteca().cirugias, nombreCirugias: seccionCirugias().nombre, scores: biblioteca().scores, puede: puedeAbrir,
    secciones: async (u, c) => ((await cargarSeguimiento(u, c)).secciones || []),
  });
  const abrirResultado = (r) => {
@@ -19632,7 +19647,7 @@ if (!currentUser) {
       titulo: "Biblioteca",
       secciones: [
         ...(!fnOculta(config, "biblio:protocolos") ? [["protocolos", "📘 Protocolos"]] : []),
-        ...(biblioteca().cirugias.length ? [["cirugias", "🔪 Cirugías"]] : []),   // biblioteca de cirugías de la especialidad
+        ...(biblioteca().cirugias.length ? [["cirugias", `${seccionCirugias().icono} ${seccionCirugias().nombre}`]] : []),   // biblioteca de cirugías de la especialidad
         ...(!fnOculta(config, "biblio:videos") ? [["videos", "📚 Videos"]] : []),
         ...(!fnOculta(config, "biblio:preguntas") ? [["preguntas", "❓ Preguntas"]] : []),
         ...(esp().esUrologia && !fnOculta(config, "biblio:medicamentos") ? [["medicamentos", "💊 Medicamentos"]] : []),

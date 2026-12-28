@@ -275,6 +275,7 @@ const AREAS: [RegExp, string, string][] = [
   [/cardio/, "CardioSearch", "Cardiología"],
   [/traumat|ortop/, "TraumaSearch", "Traumatología y Ortopedia"],
   [/dermat/, "DermaSearch", "Dermatología"],
+  [/psiqui.*(infan|adolesc|pediat|nin[oa]s)/, "InfantSearch", "Psiquiatría Infantil y del Adolescente"],
   [/pediat|neonat/, "PediSearch", "Pediatría"],
   [/anestes/, "AnestheSearch", "Anestesiología"],
   [/psiqui/, "PsiquiSearch", "Psiquiatría"],
@@ -288,6 +289,9 @@ const AREAS: [RegExp, string, string][] = [
   [/oncol/, "OncoSearch", "Oncología"],
   [/radiol|imagenol/, "RadioSearch", "Radiología"],
   [/medicina interna|internista/, "MediSearch", "Medicina Interna"],
+  [/urgenci/, "UrgenSearch", "Medicina de Urgencia"],
+  [/familiar/, "FamilySearch", "Medicina Familiar"],
+  [/anatomia patol|patolog/, "PatoSearch", "Anatomía Patológica"],
 ];
 // Nombre del asistente en las especialidades con mascota (los mismos de src/mascotas.js).
 // Sin fila aquí, se presenta con el nombre de la especialidad ("PediSearch").

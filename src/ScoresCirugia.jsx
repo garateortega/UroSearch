@@ -1,6 +1,6 @@
 // ============================================================
-// SCORES DE CIRUGÍA (calculadoras)
-// Los datos están en packs/cirugia/contenido.js. ASA y Tokyo parten sin
+// SCORES DE LOS PACKS (calculadoras): cirugía y anestesiología
+// Los datos están en packs/<especialidad>/contenido.js. ASA y Tokyo parten sin
 // resultado: no se muestra una clase que nadie ha marcado.
 // ============================================================
 import { useState } from "react";
@@ -94,6 +94,38 @@ export function ScoreTokyo() {
           </>
         ) : <div style={pendiente}>Marca los criterios presentes</div>}
         <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginTop: 6 }}>Requiere diagnóstico de colecistitis aguda. Tokyo Guidelines 2018. CCI: índice de comorbilidad de Charlson.</div>
+      </div>
+    </div>
+  );
+}
+
+// Una opción por grupo (ARISCAT, Aldrete). No da resultado hasta responder todo.
+export function ScoreGrupos({ score }) {
+  const [sel, setSel] = useState(() => score.grupos.map(() => null));
+  const faltan = sel.filter((v) => v === null).length;
+  const total = score.grupos.reduce((a, [, ops], i) => a + (sel[i] === null ? 0 : ops[sel[i]][1]), 0);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {score.grupos.map(([titulo, ops], i) => (
+        <div key={titulo} role="radiogroup" aria-label={titulo}>
+          <div style={{ fontSize: "var(--fs-1)", fontWeight: 600, color: "var(--texto-sec)", marginBottom: 5 }}>{titulo}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {ops.map(([texto, puntos], k) => (
+              <button key={texto} type="button" role="radio" aria-checked={sel[i] === k} onClick={() => setSel((p) => p.map((v, j) => (j === i ? k : v)))}
+                style={{ padding: "9px 12px", fontSize: "var(--fs-2)", borderRadius: 8, cursor: "pointer", color: "var(--texto)", background: sel[i] === k ? "var(--exito-bg)" : "var(--superficie)", border: "0.5px solid " + (sel[i] === k ? "var(--exito)" : "var(--borde)") }}>
+                {texto} <span style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)" }}>({puntos})</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <div style={caja}>
+        {faltan > 0 ? <div style={pendiente}>{faltan === 1 ? "Falta 1 respuesta" : `Faltan ${faltan} respuestas`}</div> : (
+          <>
+            <div style={{ fontSize: 28, fontWeight: 700, color: "var(--primario)" }}>{total}{score.max && <span style={{ fontSize: 16, color: "var(--texto-sec)" }}> / {score.max}</span>}</div>
+            <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginTop: 2 }}>{score.interpretar(total)}</div>
+          </>
+        )}
       </div>
     </div>
   );
