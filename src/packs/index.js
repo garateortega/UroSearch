@@ -9,9 +9,10 @@ import general from "./general";
 import anestesia from "./anestesia";
 import cirugia from "./cirugia";
 import medicina_interna from "./medicina_interna";
+import ginecologia from "./ginecologia";
 import { MARCA } from "../marca";
 
-export const PACKS = { urologia, general, anestesia, cirugia, medicina_interna };
+export const PACKS = { urologia, general, anestesia, cirugia, medicina_interna, ginecologia };
 
 // Pack que usa LogbookPanel si nadie le pasa uno.
 export const PACK_POR_DEFECTO = urologia;
@@ -21,7 +22,7 @@ const sinTildes = (t) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, 
 // Especialidad escrita en el perfil → id de pack. Devuelve null cuando la
 // especialidad no define un pack (interno, enfermería, medicina general…):
 // en ese caso manda la marca del sitio. Un id sin pack todavía
-// (ginecología…) también cae en la marca, hasta que se cree su carpeta.
+// también cae en la marca, hasta que se cree su carpeta.
 export function packIdDeEspecialidad(texto) {
   const t = sinTildes(texto);
   if (/\burolog/.test(t)) return "urologia";   // \b: "neurología" también contiene "urolog"

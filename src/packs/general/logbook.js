@@ -1,7 +1,7 @@
 // ============================================================
 // PACK GENERAL — LOGBOOK (Camvebra)
 // Lo usan las especialidades que todavía no tienen pack propio
-// (ginecología, anestesia, medicina interna…). Misma forma que
+// (traumatología, pediatría, psiquiatría…). Misma forma que
 // packs/urologia/logbook.js, sin nada específico de una especialidad.
 // ============================================================
 

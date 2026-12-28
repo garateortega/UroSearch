@@ -1,5 +1,5 @@
 // ============================================================
-// SCORES DE LOS PACKS (calculadoras): cirugía, anestesiología y medicina interna
+// SCORES DE LOS PACKS (calculadoras): cirugía, anestesiología, medicina interna y ginecología
 // Los datos están en packs/<especialidad>/contenido.js. ASA y Tokyo parten sin
 // resultado: no se muestra una clase que nadie ha marcado.
 // ============================================================
@@ -24,14 +24,16 @@ function Casilla({ activa, onClick, children, peso }) {
 }
 const alternar = (lista, i) => lista.map((v, k) => (k === i ? !v : v));
 
+// Un tercer dato en el ítem nombra factores que se excluyen (tramos de IMC):
+// marcar uno quita los otros del mismo grupo.
 export function ScorePesos({ score }) {
   const [on, setOn] = useState(() => score.items.map(() => false));
   const total = score.items.reduce((a, [, w], i) => a + (on[i] ? w : 0), 0);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      {score.items.map(([texto, peso], i) => <Casilla key={texto} activa={on[i]} peso={peso} onClick={() => setOn((p) => alternar(p, i))}>{texto}</Casilla>)}
+      {score.items.map(([texto, peso, grupo], i) => <Casilla key={texto} activa={on[i]} peso={peso} onClick={() => setOn((p) => alternar(p, i).map((v, k) => (k !== i && !p[i] && grupo && score.items[k][2] === grupo ? false : v)))}>{texto}</Casilla>)}
       <div style={caja}>
-        <div style={{ fontSize: 28, fontWeight: 700, color: "var(--primario)" }}>{coma(total)}<span style={{ fontSize: 16, color: "var(--texto-sec)" }}> / {score.max}</span></div>
+        <div style={{ fontSize: 28, fontWeight: 700, color: "var(--primario)" }}>{coma(total)}{score.max && <span style={{ fontSize: 16, color: "var(--texto-sec)" }}> / {score.max}</span>}</div>
         <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginTop: 2 }}>{score.interpretar(total)}</div>
       </div>
     </div>
@@ -105,6 +107,7 @@ export function ScoreTokyo() {
 
 // Una opción por grupo (ARISCAT, Aldrete, NEWS2). No da resultado hasta responder
 // todo. `interpretar` recibe el total, los puntos de cada grupo y la opción elegida.
+// Con `resultado` no hay puntos: muestra una categoría (monitoreo fetal).
 export function ScoreGrupos({ score }) {
   const [sel, setSel] = useState(() => score.grupos.map(() => null));
   const faltan = sel.filter((v) => v === null).length;
@@ -118,7 +121,7 @@ export function ScoreGrupos({ score }) {
             {ops.map(([texto, puntos], k) => (
               <button key={texto} type="button" role="radio" aria-checked={sel[i] === k} onClick={() => setSel((p) => p.map((v, j) => (j === i ? k : v)))}
                 style={{ padding: "9px 12px", fontSize: "var(--fs-2)", borderRadius: 8, cursor: "pointer", color: "var(--texto)", background: sel[i] === k ? "var(--exito-bg)" : "var(--superficie)", border: "0.5px solid " + (sel[i] === k ? "var(--exito)" : "var(--borde)") }}>
-                {texto} <span style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)" }}>({puntos})</span>
+                {texto}{!score.resultado && <span style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)" }}> ({puntos})</span>}
               </button>
             ))}
           </div>
@@ -127,7 +130,7 @@ export function ScoreGrupos({ score }) {
       <div style={caja}>
         {faltan > 0 ? <div style={pendiente}>{faltan === 1 ? "Falta 1 respuesta" : `Faltan ${faltan} respuestas`}</div> : (
           <>
-            <div style={{ fontSize: 28, fontWeight: 700, color: "var(--primario)" }}>{total}{score.max && <span style={{ fontSize: 16, color: "var(--texto-sec)" }}> / {score.max}</span>}</div>
+            <div style={{ fontSize: 28, fontWeight: 700, color: "var(--primario)" }}>{score.resultado ? score.resultado(sel) : total}{score.max && <span style={{ fontSize: 16, color: "var(--texto-sec)" }}> / {score.max}</span>}</div>
             <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginTop: 2 }}>{score.interpretar(total, score.grupos.map(([, ops], i) => ops[sel[i]][1]), sel)}</div>
           </>
         )}
@@ -136,7 +139,7 @@ export function ScoreGrupos({ score }) {
   );
 }
 
-// Score con fórmula (MELD 3.0): campos numéricos con coma o punto. No calcula si
+// Score con fórmula (MELD 3.0, HELLP): campos numéricos con coma o punto. No calcula si
 // falta un dato o si está fuera de un rango posible.
 export function ScoreNumeros({ score }) {
   const [val, setVal] = useState(() => Object.fromEntries(score.campos.map((c) => [c.id, ""])));
@@ -168,9 +171,52 @@ export function ScoreNumeros({ score }) {
         {listo ? (
           <>
             <div style={{ fontSize: 28, fontWeight: 700, color: "var(--primario)" }}>{coma(score.calcular({ ...datos, ...ops }))}</div>
-            <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginTop: 2 }}>{score.interpretar()}</div>
+            <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginTop: 2 }}>{score.interpretar(score.calcular({ ...datos, ...ops }))}</div>
           </>
         ) : <div style={pendiente}>{faltan === 0 ? "Revisa los valores marcados" : faltan === 1 ? "Falta 1 dato" : `Faltan ${faltan} datos`}</div>}
+      </div>
+    </div>
+  );
+}
+
+// Edad gestacional: por última regla o por una ecografía. El día del cálculo
+// parte en hoy, con la fecha local del teléfono.
+const hoyLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+export function ScoreGestacion({ score }) {
+  const [modo, setModo] = useState("fur");
+  const [fecha, setFecha] = useState("");
+  const [sem, setSem] = useState("");
+  const [dias, setDias] = useState("");
+  const [hoy, setHoy] = useState(hoyLocal);
+  const entero = (t, max) => (/^\d{1,2}$/.test(t.trim()) && Number(t) <= max ? Number(t) : null);
+  const s = entero(sem, 42), d = dias.trim() === "" ? 0 : entero(dias, 6);
+  const falta = !fecha || !hoy || (modo === "eco" && (s === null || d === null));
+  const r = falta ? null : score.calcular({ fecha, hoy, dias0: modo === "eco" ? s * 7 + d : 0 });
+  const entrada = { width: "100%", boxSizing: "border-box", padding: "10px 12px", fontSize: 16, borderRadius: 8, color: "var(--texto)", background: "var(--superficie)", border: "0.5px solid var(--borde)" };
+  const campo = (texto, input) => <label style={{ display: "block", flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: "var(--fs-1)", fontWeight: 600, color: "var(--texto-sec)", marginBottom: 4 }}>{texto}</span>{input}</label>;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div role="radiogroup" aria-label="Forma de calcular" style={{ display: "flex", gap: 6 }}>
+        {[["fur", "Última regla"], ["eco", "Ecografía"]].map(([id, t]) => (
+          <button key={id} type="button" role="radio" aria-checked={modo === id} onClick={() => setModo(id)}
+            style={{ flex: 1, padding: "9px 12px", fontSize: "var(--fs-2)", borderRadius: 8, cursor: "pointer", color: "var(--texto)", background: modo === id ? "var(--exito-bg)" : "var(--superficie)", border: "0.5px solid " + (modo === id ? "var(--exito)" : "var(--borde)") }}>{t}</button>
+        ))}
+      </div>
+      {campo(modo === "fur" ? "Primer día de la última regla" : "Fecha de la ecografía", <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} style={entrada} />)}
+      {modo === "eco" && (
+        <div style={{ display: "flex", gap: 8 }}>
+          {campo("Semanas ese día (0 a 42)", <input type="text" inputMode="numeric" autoComplete="off" value={sem} onChange={(e) => setSem(e.target.value)} style={entrada} />)}
+          {campo("Días (0 a 6)", <input type="text" inputMode="numeric" autoComplete="off" value={dias} onChange={(e) => setDias(e.target.value)} style={entrada} />)}
+        </div>
+      )}
+      {campo("Calcular al día", <input type="date" value={hoy} onChange={(e) => setHoy(e.target.value)} style={entrada} />)}
+      <div style={caja}>
+        {!r ? <div style={pendiente}>Completa los datos</div> : r.error ? <div style={{ ...pendiente, color: "var(--peligro)" }}>{r.error}</div> : (
+          <>
+            <div style={{ fontSize: 28, fontWeight: 700, color: "var(--primario)" }}>{r.texto}</div>
+            <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginTop: 2 }}>Fecha probable de parto: {r.fpp}</div>
+          </>
+        )}
       </div>
     </div>
   );
