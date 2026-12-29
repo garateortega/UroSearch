@@ -48,10 +48,27 @@ export const VARIAS_ESPECIALIDADES = !!MARCA.identidades && !MARCA.identidadFija
 // Las que un admin puede agregar: sin "Interno/a", "Otro", etc.
 export const ESPECIALIDADES_EXTRA = MARCA.especialidades.filter((e) => claveEspecialidad(e) && !/^(enfermer|medicina general|residente)/i.test(e));
 
+// Internos: eligen en Servicio la especialidad en que rotan (y la app toma su
+// identidad), escriben en los pacientes y queda el historial de lo que hizo
+// cada persona. En urosearch.com y surgicsearch.com siguen solo observando.
+export const INTERNOS_ESCRIBEN = VARIAS_ESPECIALIDADES;
+
+// Especialidad con que se filtra la Biblioteca. null = no tiene una clara.
+export function claveDelUsuario(usuario) {
+  if (MARCA.packFijo) return MARCA.packFijo === "cirugia" ? "cirugia general" : MARCA.packFijo;
+  const c = claveEspecialidad(usuario?.especialidad);
+  return /^(medicina general|enfermeria)$/.test(c || "") ? null : c;
+}
+
 // Fila de perfiles → lo que usa la app: `especialidad` es la activa.
 export function datosEspecialidad(perfil) {
   const principal = perfil?.especialidad;
   if (!VARIAS_ESPECIALIDADES) return { especialidad: principal };
+  // Un interno trabaja con la de su rotación, que puede ser cualquiera.
+  if (perfil?.rol === "interno") {
+    const e = perfil.especialidad_activa || principal;
+    return { especialidad: e, especialidadPrincipal: e, especialidades: [e].filter(Boolean), rotacion: perfil.especialidad_activa || null };
+  }
   const especialidades = [...new Set([principal, ...(perfil?.especialidades_extra || [])])].filter(Boolean);
   const activa = perfil?.especialidad_activa;
   return { especialidad: especialidades.includes(activa) ? activa : principal, especialidadPrincipal: principal, especialidades };

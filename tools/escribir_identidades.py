@@ -1,7 +1,7 @@
 import json, sys
 filas = json.load(open(sys.argv[1], encoding="utf-8")); salida = sys.argv[2]
 # Orden para reconocer la especialidad: lo más específico primero
-# (Neurocirugía es de NeuroSearch; Cirugía Plástica, de PlasticoSearch).
+# (Neurocirugía es de NeuroSearch; Cirugía Plástica, de PlasticSearch).
 orden = ["urologia", "plastica", "neurologia", "cirugia"]
 filas.sort(key=lambda f: (orden.index(f["id"]) if f["id"] in orden else len(orden)))
 def rgb(h): h = h.lstrip("#"); return [int(h[i:i+2], 16) for i in (0, 2, 4)]

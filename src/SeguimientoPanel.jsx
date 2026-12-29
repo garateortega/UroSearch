@@ -10,7 +10,8 @@ import { uroToast, uroConfirm, AvisoFotoIA } from "./ui";
 import { Simbolo, SIMBOLOS } from "./simbolos";
 import CateteresPanel, { AvisoCateter } from "./CateteresPanel";
 import { listarCateteres, estadoCateter, mismoPaciente } from "./cateteres";
-import { puedeEditarRegistro } from "./multiespecialidad";
+import { puedeEditarRegistro, especialidadesDe, claveDelUsuario } from "./multiespecialidad";
+import { esp } from "./packs";
 import { EtiquetaEspecialidad } from "./GruposMultiespecialidad";
 import { irA, mirarApertura, tomarApertura, aperturaPara } from "./navegacion";
 import {
@@ -40,7 +41,7 @@ function parseJSONTolerante(texto) {
 }
 
 async function extraerSeguimiento(imagenesBase64) {
-  const instrucciones = `Analiza la(s) foto(s) de este documento clínico de urología y extrae los datos en JSON.
+  const instrucciones = `Analiza la(s) foto(s) de este documento clínico${esp().de} y extrae los datos en JSON.
 El documento puede ser un CONSENTIMIENTO INFORMADO de ingreso a un protocolo de vigilancia,
 un control ambulatorio, una biopsia o un informe de imágenes.
 Responde SOLO con un objeto JSON válido, sin markdown, sin backticks, sin texto adicional.
@@ -68,7 +69,7 @@ Reglas:
   const res = await fetch(import.meta.env.VITE_CHAT_FUNCTION_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}` },
-    body: JSON.stringify({ model: "claude-sonnet-5", max_tokens: 3000, system: "Eres un extractor de datos clínicos de urología. Respondes exclusivamente con JSON válido.", messages: [{ role: "user", content }] }),
+    body: JSON.stringify({ model: "claude-sonnet-5", max_tokens: 3000, system: `Eres un extractor de datos clínicos${esp().de}. Respondes exclusivamente con JSON válido.`, messages: [{ role: "user", content }] }),
   });
   const data = await res.json();
   return parseJSONTolerante(data.content?.find((b) => b.type === "text")?.text || "");
@@ -229,15 +230,22 @@ function FormSeccion({ inicial, esEquipo, onGuardar, onEliminar, onCancelar }) {
   );
 }
 
+// Las plantillas actuales son de urología. A las demás especialidades se les
+// ofrecen aparte, para no partir mostrando controles que no son suyos. Un pack
+// puede traer las propias en contenido.seguimiento.
+const plantillasPropias = () => (esp().esUrologia ? PLANTILLAS : esp().contenido?.seguimiento || []);
+
 // ─── Elegir cómo partir una sección ──────────────────────────────
 function ElegirPlantilla({ onElegir, onCancelar }) {
+  const [otras, setOtras] = useState(false);
+  const propias = plantillasPropias(), ajenas = esp().esUrologia ? [] : PLANTILLAS;
   return (
     <div>
       <button type="button" onClick={onCancelar} style={volver}>← Volver</button>
       <div style={{ fontSize: 17, fontWeight: 700, color: "var(--texto)", marginBottom: 4 }}>Nueva sección</div>
-      <div style={{ ...nota, marginBottom: 12 }}>Parte de una plantilla y ajústala a tu centro, o crea una en blanco.</div>
+      <div style={{ ...nota, marginBottom: 12 }}>{propias.length ? "Parte de una plantilla y ajústala a tu centro, o crea una en blanco." : `Todavía no hay plantillas${esp().de}. Crea una en blanco: eliges cada cuánto se controla y cuándo avisar.`}</div>
       <div style={lista}>
-        {[...PLANTILLAS, { nombre: "Sección en blanco", icono: "general", _blanco: true }].map((p, i) => (
+        {[...propias, { nombre: "Sección en blanco", icono: "general", _blanco: true }, ...(otras ? ajenas : [])].map((p, i) => (
           <button key={p.nombre} type="button" onClick={() => onElegir(p._blanco ? null : p)} style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, textAlign: "left", padding: "12px 14px", background: "none", border: "none", borderTop: i ? "0.5px solid var(--borde)" : "none", cursor: "pointer" }}>
             <span style={{ color: "var(--primario)" }}><Simbolo id={p.icono} size={26} /></span>
             <span style={{ flex: 1, minWidth: 0 }}>
@@ -248,6 +256,7 @@ function ElegirPlantilla({ onElegir, onCancelar }) {
           </button>
         ))}
       </div>
+      {ajenas.length > 0 && <button type="button" aria-expanded={otras} onClick={() => setOtras(!otras)} style={{ ...btnSec, marginTop: 12 }}>{otras ? "Ocultar las de Urología" : "Ver plantillas de Urología"}</button>}
     </div>
   );
 }
@@ -430,6 +439,11 @@ export default function SeguimientoPanel({ currentUser, contexto = "personal", e
   // Grupo multiespecialidad: lo de otra especialidad solo se observa.
   const equipoActual = equipos.find((e) => e.id === contexto);
   const puedeEditar = (r) => puedeEditarRegistro(r, equipoActual, currentUser);
+  // Y las secciones de la especialidad propia van primero.
+  const [verOtras, setVerOtras] = useState(false);
+  const miClave = claveDelUsuario(currentUser);
+  const esAjena = (s) => !!equipoActual?.multiespecialidad && !!miClave && especialidadesDe(s).length > 0 && !especialidadesDe(s).includes(miClave);
+  const propias = datos.secciones.filter((s) => !esAjena(s)), ajenas = datos.secciones.filter(esAjena);
   const nombreLista = esEquipo ? equipos.find((e) => e.id === contexto)?.nombre || "el equipo" : "tu lista personal";
 
   const cargar = useCallback(async () => {
@@ -632,15 +646,16 @@ export default function SeguimientoPanel({ currentUser, contexto = "personal", e
               <>
                 <div style={lista}>
                   {cats !== null && filaSeccion("cateteres", "cateter", "Catéteres", "Doble J, nefrostomías, cistostomías y sondas", resumenCats(), () => setVista({ t: "cateteres" }), 0, { palabraAtrasado: "vencido", palabraProximo: "por retirar", sustantivo: ["catéter", "catéteres"] })}
-                  {datos.secciones.map((s, i) => filaSeccion(s.id, s.icono || "general", s.nombre, describirIntervalo(s), resumenSec(s), () => setVista({ t: "seccion", id: s.id }), i + (cats !== null ? 1 : 0)))}
+                  {[...propias, ...(verOtras ? ajenas : [])].map((s, i) => filaSeccion(s.id, s.icono || "general", s.nombre, describirIntervalo(s), resumenSec(s), () => setVista({ t: "seccion", id: s.id }), i + (cats !== null ? 1 : 0)))}
                   {cats === null && datos.secciones.length === 0 && <div style={{ padding: 18, textAlign: "center", ...nota, fontSize: "var(--fs-2)" }}>Aún no hay secciones.</div>}
                 </div>
+                {ajenas.length > 0 && <button type="button" aria-expanded={verOtras} onClick={() => setVerOtras(!verOtras)} style={{ ...btnSec, marginTop: 10 }}>{verOtras ? "Ocultar otras especialidades" : `Otras especialidades (${ajenas.length})`}</button>}
                 {datos.secciones.length === 0 && !soloLectura && (
                   <div style={{ marginTop: 14 }}>
-                    <div style={{ ...nota, marginBottom: 8 }}>Crea una sección por cada grupo de pacientes que controlas. Puedes partir de una plantilla:</div>
+                    <div style={{ ...nota, marginBottom: 8 }}>Crea una sección por cada grupo de pacientes que controlas.{plantillasPropias().length ? " Puedes partir de una plantilla:" : ""}</div>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {PLANTILLAS.slice(0, 4).map((p) => <button key={p.nombre} type="button" onClick={() => setVista({ t: "formSeccion", f: { ...p } })} style={{ ...btnChico, display: "inline-flex", alignItems: "center", gap: 6 }}><Simbolo id={p.icono} size={16} />{p.nombre}</button>)}
-                      <button type="button" onClick={() => setVista({ t: "plantillas" })} style={{ ...btnChico, border: "none", background: "none" }}>Ver todas…</button>
+                      {plantillasPropias().slice(0, 4).map((p) => <button key={p.nombre} type="button" onClick={() => setVista({ t: "formSeccion", f: { ...p } })} style={{ ...btnChico, display: "inline-flex", alignItems: "center", gap: 6 }}><Simbolo id={p.icono} size={16} />{p.nombre}</button>)}
+                      <button type="button" onClick={() => setVista({ t: "plantillas" })} style={{ ...btnChico, border: "none", background: "none" }}>{plantillasPropias().length ? "Ver todas…" : "Crear una sección"}</button>
                     </div>
                   </div>
                 )}

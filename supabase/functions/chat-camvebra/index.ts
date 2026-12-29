@@ -267,7 +267,7 @@ const SURGY: Especialidad = {
 };
 const AREAS: [RegExp, string, string][] = [
   [/\burolog/, "UroSearch", "Urología"],
-  [/plastic|reconstruc/, "PlasticoSearch", "Cirugía Plástica y Reconstructiva"],
+  [/plastic|reconstruc/, "PlasticSearch", "Cirugía Plástica y Reconstructiva"],
   [/neurol|neurocir/, "NeuroSearch", "Neurología"],
   [/cirug/, "SurgicSearch", "Cirugía"],
   [/ginec|obstet/, "GineSearch", "Ginecología y Obstetricia"],
@@ -284,7 +284,7 @@ const AREAS: [RegExp, string, string][] = [
   [/nefrol/, "NefroSearch", "Nefrología"],
   [/otorrino|\borl\b/, "ORLSearch", "Otorrinolaringología"],
   [/endocrin/, "EndoSearch", "Endocrinología"],
-  [/hematol/, "HemaSearch", "Hematología"],
+  [/hematol/, "HematoSearch", "Hematología"],
   [/infec/, "InfectoSearch", "Enfermedades Infecciosas"],
   [/oncol/, "OncoSearch", "Oncología"],
   [/radiol|imagenol/, "RadioSearch", "Radiología"],

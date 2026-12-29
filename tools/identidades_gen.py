@@ -4,31 +4,31 @@ import colorsys, math, json, sys
 
 ESP = [  # id, nombre, área, color del catálogo, patrón para reconocer la especialidad
   ("urologia",   "UroSearch",      "Urología",                        "#025db0", r"\burolog"),
-  ("plastica",   "PlasticoSearch", "Cirugía Plástica y Reconstructiva","#f96083", r"plastic|reconstruc"),
+  ("plastica",   "PlasticSearch",  "Cirugía Plástica y Reconstructiva","#ee6c12", r"plastic|reconstruc"),
   ("cirugia",    "SurgicSearch",   "Cirugía",                          "#2ec46b", r"cirug"),
   ("ginecologia","GineSearch",     "Ginecología",                      "#f94d7e", r"ginec|obstet"),
   ("oftalmologia","OftalmoSearch", "Oftalmología",                     "#fd6b02", r"oftalm"),
   ("cardiologia","CardioSearch",   "Cardiología",                      "#c62828", r"cardio"),
   ("neurologia", "NeuroSearch",    "Neurología",                       "#02999e", r"neurol|neurocir"),
-  ("traumatologia","TraumaSearch", "Traumatología y Ortopedia",        "#775caa", r"traumat|ortop"),
-  ("dermatologia","DermaSearch",   "Dermatología",                     "#4380c4", r"dermat"),
+  ("traumatologia","TraumaSearch", "Traumatología y Ortopedia",        "#1f7a3d", r"traumat|ortop"),
+  ("dermatologia","DermaSearch",   "Dermatología",                     "#f59a0c", r"dermat"),
   ("psiquiatria_infantil","InfantSearch","Psiquiatría Infantil y del Adolescente","#a347ba", r"psiqui.*(infan|adolesc|pediat|nin[oa]s)"),
   ("pediatria",  "PediSearch",     "Pediatría",                        "#faaf06", r"pediat|neonat"),
   ("anestesia",  "AnestheSearch",  "Anestesiología",                   "#fe634a", r"anestes"),
   ("psiquiatria","PsiquiSearch",   "Psiquiatría",                      "#5090d4", r"psiqui"),
   ("neumologia", "NeumoSearch",    "Neumología",                       "#01999d", r"neumol|broncopulm|respirat"),
   ("gastro",     "GastroSearch",   "Gastroenterología",                "#f85a84", r"gastro"),
-  ("nefrologia", "NefroSearch",    "Nefrología",                       "#387ab9", r"nefrol"),
+  ("nefrologia", "NefroSearch",    "Nefrología",                       "#e3b505", r"nefrol"),
   ("orl",        "ORLSearch",      "Otorrinolaringología",             "#7053a0", r"otorrino|\borl\b"),
   ("endocrino",  "EndoSearch",     "Endocrinología",                   "#a17e58", r"endocrin"),
-  ("hematologia","HemaSearch",     "Hematología",                      "#028dc6", r"hematol"),
-  ("infecto",    "InfectoSearch",  "Enfermedades Infecciosas",         "#fc6d48", r"infec"),
+  ("hematologia","HematoSearch",   "Hematología",                      "#b3122e", r"hematol"),
+  ("infecto",    "InfectoSearch",  "Enfermedades Infecciosas",         "#3fa62b", r"infec"),
   ("oncologia",  "OncoSearch",     "Oncología",                        "#689a4c", r"oncol"),
   ("radiologia", "RadioSearch",    "Radiología",                       "#4789cd", r"radiol|imagenol"),
   ("medicina_interna","MediSearch","Medicina Interna",                 "#3f51b5", r"medicina interna|internista"),
   ("urgencia",   "UrgenSearch",    "Medicina de Urgencia",             "#e65100", r"urgenci"),
   ("familiar",   "FamilySearch",  "Medicina Familiar",                "#00897b", r"familiar"),
-  ("patologia",  "PatoSearch",   "Anatomía Patológica",              "#ad1457", r"anatomia patol|patolog"),
+  ("patologia",  "PatoSearch",   "Anatomía Patológica",              "#5b2a9d", r"anatomia patol|patolog"),
 ]
 
 def hx(c): c = c.lstrip("#"); return tuple(int(c[i:i+2], 16) / 255 for i in (0, 2, 4))
@@ -116,11 +116,10 @@ def glifo(id_, O, C):
                 + rect(29.4, 31.4, 1.8, 8.8, rx=0.9, fill=C) + P("M24.8 24.6 C24.8 25.4 25.2 25.4 25.2 24.6", stroke=W, stroke_width=1, **L)
                 + '<ellipse cx="33.4" cy="24.2" rx="2.1" ry="2.7" fill="' + C + '"/>')
     if id_ == "dermatologia":
-        clip = '<clipPath id="cv-derma-clip"><circle cx="25" cy="25" r="22.3"/></clipPath>'
-        capas = (f'<g clip-path="url(#cv-derma-clip)">' + rect(0, 27.5, 50, 3.2, fill=O) + rect(0, 30.7, 50, 5.2, fill=C)
-                 + rect(0, 35.9, 50, 15, fill=O, opacity=0.55) + "</g>")
-        return (clip + capas + P("M25 11.5 C24.2 16 26 20 25 26", stroke=O, stroke_width=1.7, **L)
-                + P("M25 26.5 C22.3 26.5 21.6 29.5 21.8 31.5 C22 34 23.4 35.4 25 35.4 C26.6 35.4 28 34 28.2 31.5 C28.4 29.5 27.7 26.5 25 26.5 Z", fill=W, stroke=O, stroke_width=1.5))
+        # dermatoscopio sobre un lunar de bordes irregulares
+        return (P("M32.2 32.2 L39.6 39.6", stroke=O, stroke_width=5, **L) + circ(22.6, 22.6, 12.4, fill=W, stroke=O, stroke_width=2.8)
+                + P("M17 19.6 C17.6 16.4 21.4 15.6 24 16.8 C27 16.4 29.2 18.8 28.4 21.6 C29.6 24.4 27.8 27.6 24.8 27.4 C22.6 29.4 18.6 28.6 18 25.8 C15.8 24.4 15.6 21.4 17 19.6 Z", fill=C)
+                + P("M20 21.4 C20.6 19.2 23.6 18.8 25 20.4 C26.6 21.6 26 24.6 23.8 25 C21.6 25.8 19.2 23.8 20 21.4 Z", fill=O))
     if id_ == "pediatria":
         return (circ(14.3, 26.5, 2.4, fill=C, stroke=O, stroke_width=1.5) + circ(35.7, 26.5, 2.4, fill=C, stroke=O, stroke_width=1.5)
                 + circ(25, 26.5, 10.8, fill=C, stroke=O, stroke_width=1.9)
@@ -182,10 +181,14 @@ def glifo(id_, O, C):
                 + P("M36 20.6 C38.6 20.6 39.6 22.2 39.6 24.8 L39.1 31 C39.1 32.6 37 32.6 37 31 L36.5 25.9 C35 25.4 34.5 22.2 36 20.6 Z", fill=O)
                 + P("M38.1 32.4 C38.1 36.4 33.6 37.6 30.6 36.4", stroke=O, stroke_width=1.2, **L))
     if id_ in ("plastica", "cirugia"):
-        bisturi = (P("M14.4 35.6 L29.2 20.8 L31.4 23 L16.6 37.8 Z", fill=O if id_ == "plastica" else C)
-                   + P("M29.2 20.8 C31 16.2 34.8 12.6 38.2 11.8 C37.4 15.2 33.8 19 31.4 23 Z", fill=C if id_ == "plastica" else O))
-        if id_ == "plastica":
-            return bisturi + P("M12.4 40.6 H35.6", stroke=O, stroke_width=1.7, stroke_dasharray="2.6 2.2", **L)
+        bisturi = (P("M14.4 35.6 L29.2 20.8 L31.4 23 L16.6 37.8 Z", fill=C)
+                   + P("M29.2 20.8 C31 16.2 34.8 12.6 38.2 11.8 C37.4 15.2 33.8 19 31.4 23 Z", fill=O))
+        if id_ == "plastica":   # perfil con la marcación previa a la cirugía
+            return (P("M18.4 40.2 C18.8 36.6 17.6 34.4 15.4 31.4 C10.6 24.6 12.6 10.8 24.4 10.8 C31.4 10.8 34.6 15 34.6 19.2 C34.6 21.4 34.4 22.4 35.6 24.4 L37.8 27.8 C38.4 28.9 37.6 29.5 36 29.7 L36.3 31.5 L35.2 32.3 L35.6 33.8 C35.8 36.2 33.6 36.8 29.6 36.2 L29.2 40.2 Z", fill=O)
+                    + P("M24.4 10.8 C12.6 10.8 10.6 24.6 15.4 31.4 C17.4 28.6 18.4 27 18.2 23.6 C22.4 23.2 28.6 20.6 30.4 13 C28.8 11.6 26.8 10.8 24.4 10.8 Z", fill=C)
+                    + P("M29.2 22.6 Q30.8 21.4 32.4 22.6", stroke=W, stroke_width=1.5, **L)
+                    + P("M20.4 26.8 C20.8 31.4 24.6 34.2 32.6 34", stroke=W, stroke_width=1.6, stroke_dasharray="2.2 2.4", **L)
+                    + P("M27.2 25 C26.6 27.4 28.4 29.8 31.6 30.2", stroke=W, stroke_width=1.5, stroke_dasharray="1.8 2.2", **L))
         clip = '<clipPath id="cv-surgic-clip"><circle cx="25" cy="25" r="22.3"/></clipPath>'
         olas = (f'<g clip-path="url(#cv-surgic-clip)">' + P("M0 36 C8 31 16 41 25 36 C34 31 42 41 50 36 V50 H0 Z", fill=O)
                 + P("M0 40.5 C8 36 16 45 25 40.5 C34 36 42 45 50 40.5 V50 H0 Z", fill=C) + "</g>")

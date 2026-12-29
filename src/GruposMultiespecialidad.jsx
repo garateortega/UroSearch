@@ -216,6 +216,41 @@ export function EspecialidadesExtraAdmin({ usuario, onCambio, confirmar, avisar 
   );
 }
 
+// En Servicio: el interno elige en qué especialidad está rotando y la app toma
+// el nombre, los colores, el chat, la biblioteca y el logbook de esa especialidad.
+export function RotacionInterno({ currentUser, confirmar, avisar }) {
+  const [abierto, setAbierto] = useState(!currentUser?.rotacion);
+  const [ocupado, setOcupado] = useState(false);
+  const elegir = async (e) => {
+    if (!e || e === currentUser.rotacion) return setAbierto(false);
+    if (!(await confirmar(`¿Estás rotando en ${e}?\n\nLa app se recargará con su contenido. Puedes cambiarlo cuando empieces otra rotación.`))) return;
+    setOcupado(true);
+    const { data, error } = await supabase.from("perfiles").update({ especialidad_activa: e }).eq("id", currentUser.id).select("especialidad_activa").maybeSingle();
+    if (error || data?.especialidad_activa !== e) {
+      setOcupado(false);
+      return avisar("No se pudo guardar tu rotación. Avisa a un administrador: puede faltar correr internos-historial-protocolos.sql en Supabase.");
+    }
+    window.location.reload();
+  };
+  if (!abierto) return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 16px", borderBottom: "0.5px solid var(--borde)", background: "var(--fondo-suave)" }}>
+      <span style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-1)", color: "var(--texto)" }}>Rotando en <b>{currentUser.rotacion}</b></span>
+      <button type="button" onClick={() => setAbierto(true)} style={{ background: "none", border: "none", padding: "4px 0", color: "var(--primario)", fontSize: "var(--fs-1)", fontWeight: 700, cursor: "pointer" }}>Cambiar</button>
+    </div>
+  );
+  return (
+    <div style={{ padding: "12px 16px", borderBottom: "0.5px solid var(--borde)", background: "var(--fondo-suave)" }}>
+      <label htmlFor="rotacion-interno" style={{ display: "block", fontSize: "var(--fs-2)", fontWeight: 700, color: "var(--texto)", marginBottom: 6 }}>¿En qué especialidad estás rotando?</label>
+      <select id="rotacion-interno" disabled={ocupado} value={currentUser.rotacion || ""} onChange={(ev) => elegir(ev.target.value)}
+        style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", fontSize: 16, borderRadius: 8, border: "0.5px solid var(--borde)", background: "var(--superficie)", color: "var(--texto)" }}>
+        <option value="" disabled>Elige una especialidad…</option>
+        {ESPECIALIDADES_EXTRA.map((e) => <option key={e} value={e}>{e}</option>)}
+      </select>
+      {currentUser.rotacion && <button type="button" onClick={() => setAbierto(false)} style={{ background: "none", border: "none", padding: "8px 0 0", color: "var(--texto-sec)", fontSize: "var(--fs-1)", cursor: "pointer" }}>Cancelar</button>}
+    </div>
+  );
+}
+
 // En el menú del usuario: con qué especialidad trabaja. Sin adicionales no aparece.
 export function SelectorEspecialidad({ currentUser, confirmar, avisar }) {
   const [ocupado, setOcupado] = useState(false);

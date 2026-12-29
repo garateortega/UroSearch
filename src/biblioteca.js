@@ -244,10 +244,11 @@ const BUCKET_PROTOCOLOS = 'protocolos';
 // Listar protocolos visibles para el usuario. La RLS decide qué se ve: los
 // globales (equipo_id nulo) y los de los equipos a los que pertenece.
 export async function listarProtocolos() {
-  const { data, error } = await supabase
-    .from('protocolos')
-    .select('id, titulo, categoria, archivo_nombre, archivo_path, mime, autor_id, equipo_id, fecha_creacion')
-    .order('titulo', { ascending: true });
+  const cols = 'id, titulo, categoria, archivo_nombre, archivo_path, mime, autor_id, equipo_id, fecha_creacion';
+  const pedir = (c) => supabase.from('protocolos').select(c).order('titulo', { ascending: true });
+  let { data, error } = await pedir(cols + ', especialidad');
+  // Sin internos-historial-protocolos.sql no existe la columna.
+  if (error && /especialidad/.test(error.message)) ({ data, error } = await pedir(cols));
   if (error) return { ok: false, error: error.message };
   return { ok: true, protocolos: data || [] };
 }
@@ -255,7 +256,7 @@ export async function listarProtocolos() {
 // Subir un protocolo. `equipoId` lo ata a un equipo/centro: cualquier médico
 // del equipo puede subirlo y solo ese equipo lo ve. Sin `equipoId` queda
 // global (reservado a admin por la RLS), para guías que aplican a todos.
-export async function crearProtocolo(autorId, { titulo, categoria, archivo, equipoId = null, contenidoTexto = null }) {
+export async function crearProtocolo(autorId, { titulo, categoria, archivo, equipoId = null, contenidoTexto = null, especialidad = null }) {
   if (!archivo) return { ok: false, error: 'Falta el archivo.' };
   const ext = (archivo.name.split('.').pop() || 'bin').toLowerCase();
   const permitidas = ['pdf', 'doc', 'docx'];
@@ -268,9 +269,7 @@ export async function crearProtocolo(autorId, { titulo, categoria, archivo, equi
     contentType: archivo.type || undefined, upsert: false,
   });
   if (up.error) return { ok: false, error: up.error.message };
-  const { data, error } = await supabase
-    .from('protocolos')
-    .insert({
+  const fila = {
       autor_id: autorId,
       equipo_id: equipoId,
       // Texto extraído del PDF al subirlo: es lo que permite que el chat
@@ -281,15 +280,23 @@ export async function crearProtocolo(autorId, { titulo, categoria, archivo, equi
       archivo_nombre: archivo.name,
       archivo_path: path,
       mime: archivo.type || null,
-    })
-    .select()
-    .single();
+  };
+  const guardar = (f) => supabase.from('protocolos').insert(f).select().single();
+  let { data, error } = await guardar(especialidad ? { ...fila, especialidad } : fila);
+  if (error && especialidad && /especialidad/.test(error.message)) ({ data, error } = await guardar(fila));
   if (error) {
     // Si falla la fila, borra el archivo recién subido para no dejar huérfanos.
     try { await supabase.storage.from(BUCKET_PROTOCOLOS).remove([path]); } catch {}
     return { ok: false, error: error.message };
   }
   return { ok: true, protocolo: data };
+}
+
+// Mover un protocolo a otra especialidad (la base solo se lo permite al admin).
+export async function clasificarProtocolo(id, especialidad) {
+  const { data, error } = await supabase.from('protocolos').update({ especialidad }).eq('id', id).select('id');
+  if (error) return { ok: false, error: /especialidad/.test(error.message) ? 'falta correr internos-historial-protocolos.sql en Supabase.' : error.message };
+  return data?.length ? { ok: true } : { ok: false, error: 'la base no permitió el cambio.' };
 }
 
 // Protocolos con su texto, para el contexto del chat. La RLS ya limita a los
