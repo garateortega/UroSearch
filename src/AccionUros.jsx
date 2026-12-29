@@ -205,7 +205,7 @@ function FormHospitalizar({ accion, terminar, currentUser, ayudas }) {
     setGuardando(false);
     if (!r?.ok) return setError(`No se pudo guardar: ${r?.error || "error desconocido"}`);
     ayudas.setPacientes?.((prev) => (prev.length && !prev.some((x) => x.id === r.paciente.id) ? [r.paciente, ...prev] : prev));
-    const donde = sinCama ? f.servicio.trim() : `cama ${f.cama.trim()} de ${f.servicio.trim()}`;
+    const donde = sinCama || !f.cama.trim() ? f.servicio.trim() : `cama ${f.cama.trim()} de ${f.servicio.trim()}`;
     terminar({ estado: "hecho", destino: { tab: "hospital", sub: "pacientes", contexto, paciente: r.paciente.id }, resumen: `${r.paciente.iniciales} quedó hospitalizado en ${donde}.` });
   };
 
@@ -220,12 +220,12 @@ function FormHospitalizar({ accion, terminar, currentUser, ayudas }) {
           {["M", "F"].map((s) => <button key={s} type="button" aria-pressed={f.sexo === s} style={chip(f.sexo === s)} onClick={() => set("sexo", s)}>{s === "M" ? "♂" : "♀"}</button>)}
         </div>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: sinCama ? "1fr" : "1fr 90px", gap: 8 }}>
+      <div style={{ display: "grid", gridTemplateColumns: sinCama ? "1fr" : "1fr 120px", gap: 8 }}>
         <Campo label="Servicio" id={`${accion.id}-serv`}>
           <input id={`${accion.id}-serv`} list={`${accion.id}-servs`} style={inp} value={f.servicio} onChange={(e) => set("servicio", e.target.value)} />
           <datalist id={`${accion.id}-servs`}>{servicios.map((s) => <option key={s} value={s} />)}</datalist>
         </Campo>
-        {!sinCama && <Campo label="Cama" id={`${accion.id}-cama`}><input id={`${accion.id}-cama`} style={inp} value={f.cama} onChange={(e) => set("cama", e.target.value)} /></Campo>}
+        {!sinCama && <Campo label="Cama (opcional)" id={`${accion.id}-cama`}><input id={`${accion.id}-cama`} style={inp} value={f.cama} onChange={(e) => set("cama", e.target.value)} /></Campo>}
       </div>
       <Campo label="Diagnóstico" id={`${accion.id}-dg`}><input id={`${accion.id}-dg`} style={inp} value={f.diagnostico} onChange={(e) => set("diagnostico", e.target.value)} /></Campo>
       <Campo label="Plan (opcional)" id={`${accion.id}-plan`}><textarea id={`${accion.id}-plan`} rows={2} style={{ ...inp, resize: "vertical" }} value={f.plan_manejo} onChange={(e) => set("plan_manejo", e.target.value)} /></Campo>

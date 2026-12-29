@@ -3826,7 +3826,7 @@ function ProtocolosPanel({ currentUser, isAdmin, contexto, equipos = [] }) {
   const inp = { width: "100%", padding: "8px 10px", fontSize: "var(--fs-2)", border: "0.5px solid var(--borde)", borderRadius: 8, background: "var(--superficie)", color: "var(--texto)", boxSizing: "border-box", outline: "none" };
 
   return (
-    <div style={{ padding: 16 }}>
+    <div style={{ padding: 16, paddingBottom: "calc(110px + env(safe-area-inset-bottom, 0px))", flex: 1, minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch" }}>
       <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="🔍 Buscar protocolo…" style={{ ...inp, marginBottom: 12 }} />
       {(() => {
         const enFoco = foco ? items.find((p) => String(p.id) === foco) : null;
@@ -14753,7 +14753,6 @@ const cargarMiembrosEquipo = async () => {
     setError("");
     if (!nuevo.iniciales.trim()) return setError("Ingresa las iniciales");
     if (nuevo.iniciales.length > 100) return setError("Máximo 100 caracteres");
-    if (!nuevo.cama.trim() && !servicioSinCama(nuevo.servicio)) return setError("Ingresa la cama");
     if (!nuevo.servicio.trim() || nuevo.servicio === "__nuevo__") return setError("Ingresa el servicio");
     if (!nuevo.diagnostico.trim()) return setError("Ingresa el diagnóstico");
 
@@ -15584,7 +15583,7 @@ const asignarEncargados = async (pacienteId, nuevosEncargados) => {
             </select>
           </div>
           <div>
-            <label style={labelStyle}>Cama</label>
+            <label style={labelStyle}>Cama (opcional)</label>
             {servicioSinCama(nuevo.servicio)
               ? <div style={{...inputStyle,color:"var(--texto-ter)",background:"var(--fondo-suave)"}}>No se usa en Urgencias</div>
               : <input value={nuevo.cama} onFocus={e=>e.target.select()} onChange={e=>setNuevo({...nuevo,cama:e.target.value})} placeholder="3-12" style={inputStyle}/>}

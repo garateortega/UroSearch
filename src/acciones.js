@@ -287,7 +287,6 @@ export async function cambiarEstadoPendiente(p, estado) {
 export function validarPaciente(f) {
   if (!f.iniciales.trim()) return "Falta el nombre o las iniciales.";
   if (!f.servicio.trim()) return "Falta el servicio.";
-  if (!f.cama.trim() && !servicioSinCama(f.servicio)) return "Falta la cama.";
   if (!f.diagnostico.trim()) return "Falta el diagnóstico.";
   return "";
 }

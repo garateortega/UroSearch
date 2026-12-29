@@ -638,7 +638,7 @@ function lateralidadEnNombre(nombre) {
 }
 
 // ─── Ventana para agrupar ─────────────────────────────────────────
-function AgruparModal({ registros, grupoProc, agrup, onReagrupar, onMover, onRenombrar, onQuitarAlias, onQuitarMovido, onAbrir, onClose }) {
+function AgruparModal({ registros, grupoProc, agrup, onReagrupar, onMover, onRenombrar, onSeccion, categorias, lugares, onQuitarAlias, onQuitarMovido, onAbrir, onClose }) {
   const [sel, setSel] = useState([]);              // grupos marcados para unir / renombrar
   const [grupoAbierto, setGrupoAbierto] = useState(null);
   const [fila, setFila] = useState(null);          // { clave, modo: "mover" | "editar" | "ver" }
@@ -647,6 +647,7 @@ function AgruparModal({ registros, grupoProc, agrup, onReagrupar, onMover, onRen
   const [uno, setUno] = useState(null);            // id del registro que se corrige por separado
   const [ocupado, setOcupado] = useState(false);
   const [buscar, setBuscar] = useState("");
+  const [seccion, setSeccion] = useState({ categoria: "", lugar: "" });
 
   const grupos = useMemo(() => {
     const mapa = new Map();
@@ -674,6 +675,19 @@ function AgruparModal({ registros, grupoProc, agrup, onReagrupar, onMover, onRen
     if (fila?.clave === f.clave && fila.modo === modo) { setFila(null); return; }
     setFila({ clave: f.clave, modo }); setDestino(""); setUno(null);
     setTexto(modo === "editar" ? f.nombre : "");
+    if (modo === "seccion") setSeccion({ categoria: comun(f.regs, (r) => r.categoria || "Otro"), lugar: comun(f.regs, lugarDe) });
+  };
+  // Valor compartido por todos los registros, o "" si hay varios.
+  const lugarDe = (r) => r.lugar || lugares[0][0];
+  const comun = (regs, de) => (regs.every((r) => de(r) === de(regs[0])) ? de(regs[0]) : "");
+  const cambiarSeccion = async (f) => {
+    const { categoria, lugar } = seccion;
+    const cambios = { ...(categoria && f.regs.some((r) => (r.categoria || "Otro") !== categoria) ? { categoria } : {}), ...(lugar && f.regs.some((r) => lugarDe(r) !== lugar) ? { lugar } : {}) };
+    if (!Object.keys(cambios).length || ocupado) return setFila(null);
+    setOcupado(true);
+    const ok = await onSeccion(f.regs, cambios);
+    setOcupado(false);
+    if (ok) setFila(null);
   };
   const mover = (f, actual) => {
     const d = (destino === "__nuevo__" ? texto : destino).trim();
@@ -717,7 +731,7 @@ function AgruparModal({ registros, grupoProc, agrup, onReagrupar, onMover, onRen
           <button onClick={onClose} aria-label="Cerrar" style={{ background: "none", border: "none", fontSize: 20, color: "var(--texto-ter)", cursor: "pointer", lineHeight: 1 }}>✕</button>
         </div>
         <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-sec)", marginBottom: 12, lineHeight: 1.5 }}>
-          Toca un grupo para abrirlo y mover o corregir sus procedimientos. Marca la casilla para renombrarlo, o marca varios para unirlos.
+          Toca un grupo para abrirlo y mover sus procedimientos, corregirlos o cambiarlos de sección. Marca la casilla para renombrarlo, o marca varios para unirlos.
         </div>
 
         {grupos.length > 8 && <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar procedimiento o grupo" style={{ ...campoTxt, width: "100%", marginBottom: 10 }} />}
@@ -758,11 +772,13 @@ function AgruparModal({ registros, grupoProc, agrup, onReagrupar, onMover, onRen
                           <div style={{ fontSize: "var(--fs-1)", fontWeight: 600, color: "var(--texto)", overflowWrap: "anywhere" }}>{f.nombre}</div>
                           <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)", marginTop: 2 }}>
                             {n === 1 ? [fechaCorta(r0), r0.iniciales].filter(Boolean).join(" · ") : `${n} cirugías`}
+                            {" · "}{comun(f.regs, (r) => r.categoria || "Otro") || "varias secciones"}
                             {movido && <> · lo moviste aquí <button type="button" onClick={() => onQuitarMovido(f.clave)} style={{ background: "none", border: "none", padding: 0, color: "var(--primario)", fontSize: "var(--fs-0)", fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}>deshacer</button></>}
                           </div>
                           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 7 }}>
                             <button type="button" onClick={() => abrirFila(f, "mover")} aria-expanded={modo === "mover"} style={chico}>Mover a…</button>
                             <button type="button" onClick={() => abrirFila(f, "editar")} aria-expanded={modo === "editar"} style={chico}>Corregir nombre</button>
+                            <button type="button" onClick={() => abrirFila(f, "seccion")} aria-expanded={modo === "seccion"} style={chico}>Cambiar sección</button>
                             {n === 1
                               ? <button type="button" onClick={() => onAbrir(r0)} style={{ ...chico, color: "var(--texto-sec)" }}>Abrir</button>
                               : <button type="button" onClick={() => abrirFila(f, "ver")} aria-expanded={modo === "ver"} style={{ ...chico, color: "var(--texto-sec)" }}>Ver las {n}</button>}
@@ -778,6 +794,19 @@ function AgruparModal({ registros, grupoProc, agrup, onReagrupar, onMover, onRen
                               </select>
                               {destino === "__nuevo__" && <input autoFocus value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Nombre del grupo" style={campoTxt} />}
                               {(() => { const listo = destino === "__nuevo__" ? !!texto.trim() : !!destino; return <button type="button" onClick={() => mover(f, g.nombre)} disabled={!listo} style={accion(listo)}>Mover</button>; })()}
+                            </div>
+                          )}
+                          {modo === "seccion" && (
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                              <select autoFocus value={seccion.categoria} onChange={(e) => setSeccion({ ...seccion, categoria: e.target.value })} aria-label="Sección" style={campoTxt}>
+                                <option value="" disabled>Sección: varias</option>
+                                {[...new Set([...categorias, seccion.categoria])].filter(Boolean).map((c) => <option key={c} value={c}>{c}</option>)}
+                              </select>
+                              <select value={seccion.lugar} onChange={(e) => setSeccion({ ...seccion, lugar: e.target.value })} aria-label="Lugar" style={campoTxt}>
+                                <option value="" disabled>Lugar: varios</option>
+                                {lugares.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                              </select>
+                              <button type="button" onClick={() => cambiarSeccion(f)} disabled={ocupado} style={accion(!ocupado)}>{ocupado ? "Guardando…" : "Guardar"}</button>
                             </div>
                           )}
                           {modo === "editar" && editorNombre(f.regs, f.nombre)}
@@ -1669,6 +1698,22 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
     else if (conflicto) uroToast(`${listos.size ? `✓ ${listos.size} corregida${listos.size === 1 ? "" : "s"}. ` : ""}${conflicto} quedó${conflicto === 1 ? "" : "n"} igual: el lado escrito en el nombre no coincide con el registrado. Ábrela${conflicto === 1 ? "" : "s"} para revisar.`);
     else uroToast(`✓ ${listos.size === 1 ? "Nombre corregido" : `${listos.size} nombres corregidos`}. Cuenta${listos.size === 1 ? "" : "n"} en ${grupoProc(nuevo)}`);
     return listos.size > 0 && !error;
+  };
+
+  // Pasa un procedimiento a otra sección (categoría) o lugar en todos sus registros.
+  const cambiarSeccion = async (regs, cambios) => {
+    const destino = [cambios.categoria, cambios.lugar && (LUGARES_LOGBOOK.find(([v]) => v === cambios.lugar) || [])[1]].filter(Boolean).join(" · ");
+    if (regs.length > 1 && !(await uroConfirm(`¿Mover ${regs.length} cirugías a ${destino}?`))) return false;
+    const listos = new Map();
+    let error = "";
+    for (const r of regs) {
+      const res = await actualizarRegistroLogbook(r.id, cambios);
+      if (!res.ok) { error = res.error; break; }
+      listos.set(r.id, res.registro);
+    }
+    if (listos.size) setRegistros((prev) => prev.map((x) => listos.get(x.id) || x));
+    uroToast(error ? `⚠️ Se movieron ${listos.size} de ${regs.length}. ${error}` : `✓ Ahora ${listos.size === 1 ? "está" : "están"} en ${destino}`);
+    return !error;
   };
 
   // ─── Panel rápido de patología y control post-operatorio ───
@@ -2952,7 +2997,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       {agruparOpen && (
         <AgruparModal
           registros={registros} grupoProc={grupoProc} agrup={agrup}
-          onReagrupar={reagrupar} onMover={moverProcedimiento} onRenombrar={renombrarProcedimiento}
+          onReagrupar={reagrupar} onMover={moverProcedimiento} onRenombrar={renombrarProcedimiento} onSeccion={cambiarSeccion} categorias={CATEGORIAS_LOGBOOK} lugares={LUGARES_LOGBOOK}
           onQuitarAlias={(k) => { const alias = { ...agrup.alias }; delete alias[k]; guardarAgrup(alias, agrup.movidos); }}
           onQuitarMovido={(k) => { const movidos = { ...agrup.movidos }; delete movidos[k]; guardarAgrup(agrup.alias, movidos); }}
           onAbrir={(r) => { setAgruparOpen(false); empezarEdicion(r); }}
