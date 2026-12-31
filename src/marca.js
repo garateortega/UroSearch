@@ -137,6 +137,11 @@ const MARCAS = {
 const clave = (import.meta.env.VITE_MARCA || "urosearch").toLowerCase();
 
 export const MARCA = MARCAS[clave] || MARCAS.urosearch;
+export const SITIO = MARCAS[clave] ? clave : "urosearch";   // id del sitio: "urosearch", "camvebra"…
+// Nombre propio de cada sitio. Se guarda al cargar porque en Camvebra MARCA.nombre
+// pasa a ser el de la especialidad (GineSearch, SurgicSearch…).
+const NOMBRES = Object.fromEntries(Object.entries(MARCAS).map(([id, m]) => [id, m.nombre]));
+export const nombreSitio = (id = SITIO) => NOMBRES[id] || "otro sitio";
 
 // Logo de Camvebra: una "C" que envuelve una cruz clínica.
 // `osc` y `claro` son colores CSS (variables en la app, hexadecimales en el PDF).

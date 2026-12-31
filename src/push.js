@@ -7,7 +7,8 @@
 // un trigger cuando se inserta una fila en `notificaciones`.
 // ============================================================
 import { supabase } from "./supabase";
-import { MARCA } from "./marca";   // Camvebra · paso 4b: nombre e íconos de cada sitio
+import { uroConfirm, uroToast } from "./ui";
+import { MARCA, SITIO, nombreSitio } from "./marca";   // Camvebra · paso 4b: nombre e íconos de cada sitio
 
 const VAPID_PUBLICA = import.meta.env.VITE_VAPID_PUBLIC_KEY;
 
@@ -91,13 +92,16 @@ export async function activarPush(userId) {
     }
 
     const json = sub.toJSON();
-    const { error } = await supabase.from("push_subscriptions").upsert({
+    const fila = {
       user_id: userId,
       endpoint: json.endpoint,
       p256dh: json.keys.p256dh,
       auth: json.keys.auth,
       user_agent: navigator.userAgent.slice(0, 250),
-    }, { onConflict: "endpoint" });
+    };
+    let { error } = await supabase.from("push_subscriptions").upsert({ ...fila, sitio: SITIO }, { onConflict: "endpoint" });
+    // Falta correr supabase/push-sitio.sql: se guarda como antes.
+    if (error && /sitio/.test(error.message || "")) ({ error } = await supabase.from("push_subscriptions").upsert(fila, { onConflict: "endpoint" }));
     if (error) throw error;
 
     return { ok: true };
@@ -121,13 +125,59 @@ export async function desactivarPush(userId) {
   }
 }
 
-// ¿Este dispositivo ya está suscrito?
-export async function pushActivo() {
-  if (!pushSoportado() || Notification.permission !== "granted") return false;
+async function suscripcionLocal() {
+  if (!pushSoportado() || Notification.permission !== "granted") return null;
   try {
     const reg = await navigator.serviceWorker.getRegistration("/push/");
-    return !!(await reg?.pushManager.getSubscription());
-  } catch { return false; }
+    return (await reg?.pushManager.getSubscription()) || null;
+  } catch { return null; }
+}
+
+// ¿Este dispositivo ya está suscrito? Con userId comprueba además que siga en la
+// base: pudo apagarse desde otro sitio. Ante un error se cree lo del dispositivo.
+export async function pushActivo(userId) {
+  const sub = await suscripcionLocal();
+  if (!sub) return false;
+  if (!userId) return true;
+  try {
+    const { data, error } = await supabase.from("push_subscriptions").select("endpoint").eq("user_id", userId).eq("endpoint", sub.endpoint);
+    return error ? true : data.length > 0;
+  } catch { return true; }
+}
+
+// ─── Avisos dobles ──────────────────────────────────────────────
+// Los sitios comparten la base: quien activó avisos en dos los recibe dos veces.
+// Cada suscripción guarda su sitio y la persona decide si deja uno solo. No se
+// apaga nada por cuenta propia: perder un aviso es peor que recibirlo doble.
+// Al abrir la app se corrige el sitio de las suscripciones antiguas.
+export async function marcarSitioPush(userId) {
+  const sub = await suscripcionLocal();
+  if (!sub || !userId) return;
+  try { await supabase.from("push_subscriptions").update({ sitio: SITIO }).eq("user_id", userId).eq("endpoint", sub.endpoint).neq("sitio", SITIO); } catch { /* se reintenta al volver a abrir */ }
+}
+
+// Nombres de los otros sitios donde esta persona recibe avisos. [] si no hay.
+export async function avisosEnOtrosSitios(userId) {
+  try {
+    const { data, error } = await supabase.from("push_subscriptions").select("sitio").eq("user_id", userId).neq("sitio", SITIO);
+    return error ? [] : [...new Set(data.map((f) => nombreSitio(f.sitio)))];
+  } catch { return []; }
+}
+
+export async function dejarAvisosSoloAqui(userId) {
+  const { error } = await supabase.from("push_subscriptions").delete().eq("user_id", userId).neq("sitio", SITIO);
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+// Pregunta al activar. Devuelve true si se apagaron los demás.
+export async function ofrecerAvisosSoloAqui(userId) {
+  const otros = await avisosEnOtrosSitios(userId);
+  if (!otros.length) return false;
+  const lista = otros.join(" y ");
+  if (!(await uroConfirm(`También recibes avisos de ${lista}, así que cada uno te llegaría dos veces.\n\n¿Dejar solo los de ${nombreSitio()}? Los de ${lista} se apagan en todos tus dispositivos.`, { confirmar: "Dejar solo estos", cancelar: "Recibir ambos" }))) return false;
+  const r = await dejarAvisosSoloAqui(userId);
+  uroToast(r.ok ? `Listo. Recibirás solo los avisos de ${nombreSitio()}.` : "No se pudo cambiar: " + r.error);
+  return r.ok;
 }
 
 // ─── Resolución del ícono ───────────────────────────────────────

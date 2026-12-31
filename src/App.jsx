@@ -35,11 +35,12 @@ import { pareceOrden, prepararOrden, avisarPendientes, pareceApertura, resolverA
 import { usePendientesServicio, BloquePendientes, MarcaPendientes } from "./pendientes";
 import { Simbolo, simboloDeTexto, SIMBOLOS } from "./simbolos";
 import { irA, tomarApertura, mirarApertura, aperturaPara, destinoDeNotificacion, buscarNotificacion, pacienteEnTexto } from "./navegacion";
-import { activarPush, desactivarPush, pushActivo, pushSoportado, esIOS, estaInstalada } from "./push";
+import { activarPush, desactivarPush, pushActivo, pushSoportado, esIOS, estaInstalada, marcarSitioPush, avisosEnOtrosSitios, ofrecerAvisosSoloAqui } from "./push";
+import AvisoSitio, { FilaSitio, EnlaceSitio } from "./AvisoSitio";   // Camvebra: urología y cirugía tienen su propia app
 import { guardarSnapshot, leerSnapshot } from "./offlineCache";
 import { Ico } from "./iconos";
 import { encolar, procesarCola, pendientesCount } from "./offlineQueue";
-import { MARCA, svgLogoCamvebra } from "./marca";   // Camvebra · paso 1: nombre, logo y colores según el sitio
+import { MARCA, nombreSitio, svgLogoCamvebra } from "./marca";   // Camvebra · paso 1: nombre, logo y colores según el sitio
 import { packDelUsuario, fijarUsuarioActivo, esp } from "./packs";   // Camvebra · pasos 2 y 3: especialidad del usuario y su logbook
 import { aplicarIdentidad } from "./identidades";   // Camvebra · paso 4c: nombre, ícono y colores de la especialidad
 import { puedeEditarPaciente, puedeEditarRegistro, esAnestesia, datosEspecialidad, INTERNOS_ESCRIBEN, VARIAS_ESPECIALIDADES, ESPECIALIDADES_EXTRA, claveEspecialidad, claveDelUsuario, nombreEspecialidad } from "./multiespecialidad";   // Camvebra: grupos con varias especialidades
@@ -2117,7 +2118,7 @@ function OnboardingPushModal({ currentUser, onClose }) {
     const conTope = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r({ ok: false, error: "La operación tardó demasiado. Revisa la conexión." }), 15000))]);
     try {
       const r = await conTope(activarPush(currentUser.id));
-      if (r.ok) { marcar(); onClose(); return; }
+      if (r.ok) { marcar(); onClose(); ofrecerAvisosSoloAqui(currentUser.id); return; }
       setMsg("⚠️ " + r.error);
     } catch (e) { setMsg("⚠️ " + (e.message || String(e))); }
     setCargando(false);
@@ -2716,7 +2717,10 @@ function ConfigModal({ onClose, currentUser }) {
   const soportado = pushSoportado();
   const iosSinInstalar = esIOS() && !estaInstalada();
 
-  useEffect(() => { pushActivo().then(setPush); }, []);
+  const [otrosAvisos, setOtrosAvisos] = useState([]);   // otros sitios que también avisan
+  useEffect(() => { pushActivo(currentUser?.id).then(setPush); }, [currentUser?.id]);
+  useEffect(() => { if (push && currentUser?.id) avisosEnOtrosSitios(currentUser.id).then(setOtrosAvisos); }, [push, currentUser?.id]);
+  const soloAqui = async () => { if (await ofrecerAvisosSoloAqui(currentUser.id)) setOtrosAvisos([]); };
 
   const alternarPush = async () => {
     setPushCargando(true); setPushMsg("");
@@ -2729,7 +2733,7 @@ function ConfigModal({ onClose, currentUser }) {
         setPushMsg("Notificaciones desactivadas en este dispositivo.");
       } else {
         const r = await conTope(activarPush(currentUser.id));
-        if (r.ok) { setPush(true); setPushMsg("✓ Listo. Te avisaremos aunque tengas la app cerrada."); }
+        if (r.ok) { setPush(true); setPushMsg("✓ Listo. Te avisaremos aunque tengas la app cerrada."); soloAqui(); }
         else setPushMsg("⚠️ " + r.error);
       }
     } catch (e) {
@@ -2767,6 +2771,7 @@ function ConfigModal({ onClose, currentUser }) {
         </div>
         <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-ter)", marginBottom: 16 }}>Personaliza qué funciones ves y cómo responde el chat.</div>
 
+        <FilaSitio usuario={currentUser}/>
         <SeguridadLock/>
 
         {/* Notificaciones en el celular */}
@@ -2795,6 +2800,12 @@ function ConfigModal({ onClose, currentUser }) {
                 </div>
               )}
               {pushMsg && <div style={{ fontSize: "var(--fs-0)", marginTop: 6, lineHeight: 1.45, color: pushMsg.startsWith("✓") ? "var(--exito)" : pushMsg.startsWith("⚠️") ? "var(--peligro)" : "var(--texto-ter)" }}>{pushMsg}</div>}
+              {push && otrosAvisos.length > 0 && (
+                <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-sec)", marginTop: 6, lineHeight: 1.45, padding: "8px 10px", background: "var(--fondo-suave)", borderRadius: 8 }}>
+                  También recibes avisos de {otrosAvisos.join(" y ")}: cada uno te llega dos veces.{" "}
+                  <button onClick={soloAqui} style={{ background: "none", border: "none", padding: 0, fontSize: "inherit", fontWeight: 600, color: "var(--primario)", cursor: "pointer", textDecoration: "underline" }}>Dejar solo los de {nombreSitio()}</button>
+                </div>
+              )}
             </>
           )}
         </div>
@@ -18668,6 +18679,7 @@ useEffect(() => {
   window.addEventListener("online", flush);
   return () => window.removeEventListener("online", flush);
 }, []);
+useEffect(() => { marcarSitioPush(currentUser?.id); }, [currentUser?.id]);
 useEffect(() => {
   if (!currentUser) return;
   if (typeof navigator !== "undefined" && !navigator.onLine) return;      // solo online
@@ -19592,6 +19604,7 @@ if (!currentUser) {
     <div style={{fontFamily:"var(--font-sans)",minHeight:"100vh",background:"var(--fondo)",borderRadius:"var(--border-radius-lg)",display:"flex",alignItems:"center",justifyContent:"center",padding:"24px"}}>
       <div style={{width:"100%",maxWidth:480,background:"var(--superficie)",borderRadius:16,boxShadow:"0 4px 24px rgba(26,58,92,0.10)",padding:"8px"}}>
         <AuthScreen aviso={avisoCuenta} onCerrarAviso={()=>setAvisoCuenta(null)}/>
+        <EnlaceSitio/>
       </div>
       <UroDialogHost/>
       {recuperandoPassword && <NuevaPasswordModal onClose={()=>setRecuperandoPassword(false)}/>}
@@ -19753,6 +19766,7 @@ if (!currentUser) {
       <OfflineBanner/>
       {bloqueado && <LockScreen onUnlock={()=>setBloqueado(false)} />}
       {!bloqueado && <BoletinModal currentUser={currentUser} />}
+      {!bloqueado && !docLegalPendiente && <AvisoSitio usuario={currentUser} />}
       {/* Gate legal: bloquea el uso hasta aceptar. Sin botón de cerrar a
           propósito: aceptar o salir es exactamente la decisión que se pide. */}
       {docLegalPendiente && !bloqueado && (
