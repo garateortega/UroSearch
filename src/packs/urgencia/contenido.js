@@ -110,10 +110,25 @@ export const SCORES = [
     fuente: "Stiell, JAMA 2001. Solo en adultos alertas (Glasgow 15) y estables. No aplica con enfermedad vertebral conocida, cirugía cervical previa, trauma penetrante, parálisis aguda ni embarazo.",
   },
   {
+    id: "sincopecanadiense", nombre: "Síncope canadiense", desc: "Riesgo de evento grave a 30 días", tipo: "grupos", max: 11,
+    grupos: [
+      ["Predisposición a síncope vasovagal", SI_NO(-1), "Gatillado por calor, lugar concurrido, estar de pie mucho rato, miedo, emoción o dolor"],
+      ["Antecedente de enfermedad cardíaca", SI_NO(1), "Coronaria, arritmia, valvular, miocardiopatía o insuficiencia cardíaca"],
+      ["Alguna presión sistólica menor de 90 o mayor de 180 mmHg", SI_NO(2)],
+      ["Troponina elevada (sobre el percentil 99)", SI_NO(2)],
+      ["Eje del QRS anormal: menor de −30° o mayor de 100°", SI_NO(1)],
+      ["QRS mayor de 130 ms", SI_NO(1)],
+      ["QT corregido mayor de 480 ms", SI_NO(2)],
+      ["Diagnóstico al terminar la evaluación", [["Síncope vasovagal", -2], ["Ninguno de los dos", 0], ["Síncope cardíaco", 2]]],
+    ],
+    interpretar: (s) => s >= 6 ? "6 o más: muy alto (cerca de 43 %). Hospitalizar" : s >= 4 ? "4 a 5: alto (cerca de 20 %). Hospitalizar" : s >= 1 ? "1 a 3: intermedio (cerca de 8 %). Decidir observación o estudio con el paciente" : s >= -1 ? "−1 a 0: bajo (1 % o menos). En general, alta con control" : "−3 a −2: muy bajo (0,3 %). En general, alta",
+    fuente: "Thiruganasambandamoorthy, CMAJ 2016, validado en JAMA Internal Medicine 2020; riesgos de 8.233 pacientes, Emergency Medicine Journal 2022. Solo si la evaluación inicial no encontró una causa grave. No aplica con convulsión, trauma mayor o compromiso de conciencia persistente.",
+  },
+  {
     id: "sanfrancisco", nombre: "Síncope de San Francisco", desc: "Riesgo de evento grave a 7 días", tipo: "pesos", max: 5,
     items: [["Antecedente de insuficiencia cardíaca", 1], ["Hematocrito menor de 30 %", 1], ["ECG alterado: ritmo no sinusal o cambios nuevos", 1], ["Sensación de falta de aire", 1], ["Presión sistólica menor de 90 mmHg al llegar", 1]],
     interpretar: (s) => s > 0 ? "1 o más: no es de bajo riesgo. Observar y estudiar" : "0: menor riesgo, pero no basta para dar el alta por sí solo",
-    fuente: "Quinn 2004. Sensibilidad de 98 % en el estudio original y de solo 74 % en la validación externa: un resultado de 0 no descarta causa grave. Decidir con la historia, el examen y el ECG.",
+    fuente: "Quinn 2004. Sensibilidad de 98 % en el estudio original y de solo 74 % en la validación externa: un resultado de 0 no descarta causa grave. Se prefiere el score canadiense.",
   },
   {
     id: "indiceshock", nombre: "Índice de shock", desc: "Pulso dividido por presión sistólica", tipo: "numeros",
