@@ -9,6 +9,10 @@ import base from "../familiar/logbook";
 
 const CATEGORIAS = ["Ingreso", "Control ambulatorio", "Urgencia", "Interconsulta en hospital", "Psicoterapia", "Terapia electroconvulsiva", "Intervención familiar o grupal", "Visita o trabajo en red", "Otro"];
 
+// Se suma a las instrucciones de extracción. También la usa psiquiatría infantil.
+export const PRIVACIDAD_IA = `
+PRIVACIDAD, manda sobre lo anterior: en "iniciales" pon solo las iniciales del paciente, nunca el nombre. "ficha_clinica" y "rut" van siempre en null. No escribas en ningún campo nombres de pacientes o familiares, direcciones, teléfonos ni lugares de trabajo o estudio.`;
+
 export default {
   ...base,
   sinIdentidad: true,
@@ -60,8 +64,7 @@ export default {
       ejemplos: "'Ingreso por episodio maníaco', 'Control de esquizofrenia', 'Terapia electroconvulsiva', 'Interconsulta por delirium'",
       categorias: CATEGORIAS,
       observaciones: "cambios de tratamiento, riesgo, próximo control",
-    }) + `
-PRIVACIDAD, manda sobre lo anterior: en "iniciales" pon solo las iniciales del paciente, nunca el nombre. "ficha_clinica" y "rut" van siempre en null. No escribas en ningún campo nombres de pacientes o familiares, direcciones, teléfonos ni lugares de trabajo o estudio.`,
+    }) + PRIVACIDAD_IA,
     sistema: "Eres un extractor de datos clínicos de registros de atención de psiquiatría. Respondes exclusivamente con JSON válido y nunca escribes datos que identifiquen al paciente. No almacenes, registres ni retengas los datos personales que aparezcan en las imágenes.",
     resumenSistema: base.ia.resumenSistema.replace("un médico de familia", "un psiquiatra"),
     resumenPedido: "Analiza esta casuística de logbook de psiquiatría y dame conclusiones:",
