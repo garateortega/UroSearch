@@ -279,6 +279,16 @@ const LABEL_CONTROL_POSTOP = Object.fromEntries(OPCIONES_CONTROL_POSTOP);
 
 // ─── Campos de patología según el procedimiento ───────────────────
 // Cuáles se muestran (ISUP, peso, extensión, márgenes, músculo) lo decide el pack.
+// Packs con `sinIdentidad` (psiquiatría): del paciente solo quedan iniciales, edad y sexo.
+// "Juan Pérez Mora" → "JPM"; lo que ya venía como iniciales se respeta.
+const soloIniciales = (t) => {
+  const s = (t || "").replace(/[.]/g, " ").trim();
+  // Una sola palabra: "JPM" o "jpm" son iniciales; "SOTO" es un apellido.
+  if (/^[A-ZÑ]{2,3}$/.test(s) || (/^[a-zñ]{2,4}$/i.test(s) && (s.match(/[aeiou]/gi) || []).length <= 1)) return s.toUpperCase();
+  return s.split(/[\s,-]+/).filter((p) => /^\p{L}/u.test(p) && !/^(de|del|la|las|los|y)$/i.test(p)).map((p) => p[0].toUpperCase()).join("").slice(0, 5);
+};
+const protegerIdentidad = (reg, L) => (L.sinIdentidad ? { ...reg, iniciales: soloIniciales(reg.iniciales), ficha_clinica: "", rut: "" } : reg);
+
 const camposPatologia = (procedimiento, L) => L.camposPatologia(sinTildes(procedimiento || ""));
 const esClavienMayor = (v) => ["clavien_3a", "clavien_3b", "clavien_4a", "clavien_4b", "clavien_5"].includes(v);
 
@@ -967,7 +977,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
   const datosAReg = (datos) => {
     const rolDetectado = detectarRol(currentUser?.nombre, datos.cirujano, datos.ayudantes, L);
     const proc = datos.procedimiento || "";
-    return {
+    return protegerIdentidad({
       fecha: datos.fecha || hoyLocal(),
       iniciales: datos.iniciales || "",
       ficha_clinica: datos.ficha_clinica || "",
@@ -993,7 +1003,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       complicacion: !!datos.complicacion,
       detalles_complicacion: datos.detalles_complicacion || "",
       observaciones: datos.observaciones || "",
-    };
+    }, L);
   };
 
   // ─── Fotos → extracción ───
@@ -1071,16 +1081,16 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
     setGuardando(true);
 
     let foto_path = null;
-    if (fotos.length > 0 && !editId) {
+    if (fotos.length > 0 && !editId && !L.sinIdentidad) { // la foto trae nombre y RUT
       const up = await subirFotoLogbook(currentUser.id, fotos[0].blob);
       if (up.ok) foto_path = up.path; // si falla el bucket, se guarda igual sin foto
     }
 
     const datos = {
       fecha: reg.fecha,
-      iniciales: reg.iniciales.trim() || null,
-      ficha_clinica: reg.ficha_clinica.trim() || null,
-      rut: reg.rut.trim() || null,
+      iniciales: (L.sinIdentidad ? soloIniciales(reg.iniciales) : reg.iniciales.trim()) || null,
+      ficha_clinica: L.sinIdentidad ? null : reg.ficha_clinica.trim() || null,
+      rut: L.sinIdentidad ? null : reg.rut.trim() || null,
       edad: reg.edad ? parseInt(reg.edad) : null,
       sexo: reg.sexo || null,
       diagnostico_pre: reg.diagnostico_pre.trim() || null,
@@ -1148,7 +1158,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       const tk = (s) => new Set(sinTildes(s || "").replace(/[.,]/g, " ").split(/\s+/).filter((t) => t.length >= 2));
       const id = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
       const nomTk = tk(datos.iniciales);
-      if (nomTk.size >= 2 || id(datos.rut) || id(datos.ficha_clinica)) {
+      if (!L.sinIdentidad && (nomTk.size >= 2 || id(datos.rut) || id(datos.ficha_clinica))) {
         const { data: pacs } = await supabase.from("pacientes").select("id, iniciales, rut, ficha_clinica").neq("estado", "alta");
         // Dos nombres en común no bastan: "Juan Carlos Soto" y "Juan Carlos Vera"
         // coincidían, y el protocolo quedaba en la ficha de otra persona. Manda
@@ -1257,7 +1267,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
       } catch { return; }
       if (!borrador) return;
       setEditId(null);
-      setReg({ ...registroVacio(), ...borrador });
+      setReg(protegerIdentidad({ ...registroVacio(), ...borrador }, L));
       setDesdeTabla(true);
       setVista("nueva");
     };
@@ -1437,7 +1447,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
   // Tras leer un protocolo, se verifica si el paciente ya figura en los
   // hospitalizados o en la tabla quirúrgica; si no, se ofrece ingresarlo.
   useEffect(() => {
-    if (!extraidoOk || editId || desdeTabla) { setSugerirIngreso(false); return; }
+    if (!extraidoOk || editId || desdeTabla || L.sinIdentidad) { setSugerirIngreso(false); return; }
     const ident = [];
     if (reg.rut?.trim()) ident.push(`rut.eq.${reg.rut.trim()}`);
     if (reg.ficha_clinica?.trim()) ident.push(`ficha_clinica.eq.${reg.ficha_clinica.trim()}`);
@@ -1462,7 +1472,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
     setExtraidoOk(false);
     setReg({
       fecha: r.fecha || hoyLocal(),
-      iniciales: r.iniciales || "", ficha_clinica: r.ficha_clinica || "", rut: r.rut || "", edad: r.edad != null ? String(r.edad) : "", sexo: r.sexo || "",
+      ...protegerIdentidad({ iniciales: r.iniciales || "", ficha_clinica: r.ficha_clinica || "", rut: r.rut || "" }, L), edad: r.edad != null ? String(r.edad) : "", sexo: r.sexo || "",
       diagnostico_pre: r.diagnostico_pre || "", diagnostico_post: r.diagnostico_post || "",
       procedimiento: r.procedimiento || "", intervencion: r.intervencion || r.procedimiento || "", categoria: r.categoria || "Otro", lateralidad: r.lateralidad || "", lugar: LUGARES_LOGBOOK.some(([v]) => v === r.lugar) ? r.lugar : LUGAR_BASE,
       rol: r.rol || ROL_PRINCIPAL, cirujano: r.cirujano || "", ayudantes: r.ayudantes || "",
@@ -1502,6 +1512,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
   // ─── Exportar CSV (incluye complicaciones y complementos) ───
   const exportarCSV = () => {
     const cols = ["fecha", "iniciales", "ficha_clinica", "rut", "edad", "sexo", "procedimiento", "categoria", "lugar", "lateralidad", "rol", "cirujano", "ayudantes", "diagnostico_pre", "diagnostico_post", "anestesia", "duracion_min", "sangrado_ml", "tamano_litiasis_mm", "tamano_prostata_cc", "biopsia_resultado", "biopsia_isup", "biopsia_peso_g", "biopsia_extension", "biopsia_margenes", "rtuv_musculo", "control_stone_free", "control_imagen_detalle", "control_fecha", "control_resultado", "control_evolucion", "complicacion", "momento_complicacion", "escala_complicacion", "clavien", "detalles_complicacion", "hallazgos", "observaciones"];
+    if (L.sinIdentidad) ["ficha_clinica", "rut"].forEach((c) => cols.splice(cols.indexOf(c), 1));
     const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const filas = [cols.join(";"), ...registros.map((r) => cols.map((c) => esc(c === "complicacion" ? (r[c] ? "Sí" : "No") : c === "momento_complicacion" ? (r.complicacion ? (LABEL_MOMENTO[r[c] || "intraoperatoria"]) : "") : c === "control_resultado" ? (LABEL_CONTROL_POSTOP[r[c]] || r[c]) : r[c])).join(";"))];
     if (L.camposExtra.length) { filas[0] += ";" + L.camposExtra.map((c) => c.id).join(";"); registros.forEach((r, k) => { filas[k + 1] += ";" + L.camposExtra.map((c) => esc(r.extra?.[c.id])).join(";"); }); }
@@ -2063,7 +2074,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                   <div style={{ fontSize: 30, marginBottom: 6 }}>📷</div>
                   <div style={{ fontSize: 14, fontWeight: 600, color: "var(--texto)", marginBottom: 4 }}>Fotografía o sube los {T.protocolos}</div>
                   <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-ter)", marginBottom: 10 }}>La IA extrae los datos automáticamente (hasta 6 imágenes por lote).</div>
-                  <AvisoFotoIA />
+                  <AvisoFotoIA {...(L.sinIdentidad ? { final: "No queda guardada en el logbook." } : {})} />
                   {/* Toggle: cada foto es una cirugía distinta, o todas son la misma */}
                   <div style={{ display: "flex", gap: 6, justifyContent: "center", marginBottom: 10, flexWrap: "wrap" }}>
                     {[["distintas", `📸 Cada foto = ${T.una} ${T.reg1}`], ["misma", `📄 Varias fotos = ${T.misma} ${T.reg1}`]].map(([id, label]) => {
@@ -2120,9 +2131,11 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
           {/* Formulario */}
           <div style={{ ...card, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
             {campo("Fecha *", <input type="date" style={inp} value={reg.fecha} onChange={(e) => set("fecha", e.target.value)} />)}
+            {L.sinIdentidad ? campo("Iniciales", <input style={inp} value={reg.iniciales} onChange={(e) => set("iniciales", e.target.value)} onBlur={(e) => set("iniciales", soloIniciales(e.target.value))} placeholder="JPM" maxLength={120} />) : <>
             <div style={{ gridColumn: "1 / -1" }}>{campo("Nombre completo o iniciales", <input style={inp} value={reg.iniciales} onChange={(e) => set("iniciales", e.target.value.slice(0, 120))} placeholder="Juan Pérez Mora  ·  o JPM" maxLength={120} />)}</div>
             {campo("Ficha clínica (FC)", <input style={inp} value={reg.ficha_clinica} onChange={(e) => set("ficha_clinica", e.target.value.slice(0, 30))} placeholder="123456" />)}
             {campo("RUT", <input style={inp} value={reg.rut} onChange={(e) => set("rut", e.target.value.slice(0, 15))} placeholder="12.345.678-9" />)}
+            </>}
             {campo("Edad", <input type="number" style={inp} value={reg.edad} onChange={(e) => set("edad", e.target.value)} />)}
             {campo("Sexo", (
               <select style={inp} value={reg.sexo} onChange={(e) => set("sexo", e.target.value)}>
@@ -2342,8 +2355,8 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                   <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-sec)", marginTop: 2, display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <span>📅 {fFecha(r.fecha)}</span>
                     {r.iniciales && <span>👤 {r.iniciales}{r.edad != null ? `, ${r.edad}a` : ""}</span>}
-                    {r.ficha_clinica && <span>FC {r.ficha_clinica}</span>}
-                    {r.rut && <span>{r.rut}</span>}
+                    {r.ficha_clinica && !L.sinIdentidad && <span>FC {r.ficha_clinica}</span>}
+                    {r.rut && !L.sinIdentidad && <span>{r.rut}</span>}
                     {r.duracion_min != null && <span>⏱ {r.duracion_min} min</span>}
                   </div>
                 </div>
@@ -2965,7 +2978,7 @@ export default function LogbookPanel({ currentUser, equipos = [], contexto = "pe
                 <div key={g.clave} style={{ border: "1px solid var(--alerta)", borderRadius: 10, padding: 10, background: "var(--superficie)" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
                     <div style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--alerta)" }}>
-                      {(g.items[0].fecha || "").split("-").reverse().join("/")} · {grupoProc(g.items[0].procedimiento)} · {g.items[0].iniciales || g.items[0].ficha_clinica || g.items[0].rut || ""} — {g.items.length} registros
+                      {(g.items[0].fecha || "").split("-").reverse().join("/")} · {grupoProc(g.items[0].procedimiento)} · {g.items[0].iniciales || (!L.sinIdentidad && (g.items[0].ficha_clinica || g.items[0].rut)) || ""} — {g.items.length} registros
                     </div>
                     <button onClick={() => ignorarDuplicado(g.claveIds)} title="Son procedimientos distintos del mismo día: dejar de sugerir" style={{ flexShrink: 0, padding: "5px 10px", fontSize: "var(--fs-0)", fontWeight: 700, background: "var(--superficie)", color: "var(--exito)", border: "1px solid var(--exito)", borderRadius: 8, cursor: "pointer" }}>✓ No son duplicados</button>
                   </div>

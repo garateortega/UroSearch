@@ -1,5 +1,5 @@
 // ============================================================
-// SCORES DE LOS PACKS (calculadoras): cirugía, anestesiología, medicina interna, ginecología, traumatología, pediatría, urgencia y medicina familiar
+// SCORES DE LOS PACKS (calculadoras): cirugía, anestesiología, medicina interna, ginecología, traumatología, pediatría, urgencia, medicina familiar y psiquiatría
 // Los datos están en packs/<especialidad>/contenido.js. ASA y Tokyo parten sin
 // resultado: no se muestra una clase que nadie ha marcado.
 // ============================================================
@@ -122,7 +122,7 @@ export function ScoreGrupos({ score }) {
             {ops.map(([texto, puntos], k) => (
               <button key={texto} type="button" role="radio" aria-checked={sel[i] === k} onClick={() => setSel((p) => p.map((v, j) => (j === i ? k : v)))}
                 style={{ padding: "9px 12px", fontSize: "var(--fs-2)", borderRadius: 8, cursor: "pointer", color: "var(--texto)", background: sel[i] === k ? "var(--exito-bg)" : "var(--superficie)", border: "0.5px solid " + (sel[i] === k ? "var(--exito)" : "var(--borde)") }}>
-                {texto}{!score.resultado && <span style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)" }}> ({puntos})</span>}
+                {texto}{!score.resultado && !score.sinPuntos && <span style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)" }}> ({puntos})</span>}
               </button>
             ))}
           </div>
@@ -145,17 +145,27 @@ export function ScoreGrupos({ score }) {
 export function ScoreNumeros({ score }) {
   const [val, setVal] = useState(() => Object.fromEntries(score.campos.map((c) => [c.id, ""])));
   const [ops, setOps] = useState(() => Object.fromEntries((score.opciones || []).map((o) => [o.id, false])));
+  const [elec, setElec] = useState(() => Object.fromEntries((score.elegir || []).map((e) => [e.id, e.inicial])));   // listas: de un fármaco a otro
   const leer = (c) => {
     const t = val[c.id].trim().replace(",", ".");
     if (!t) return null;
     const n = /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
     return n >= c.min && n <= c.max ? n : NaN;
   };
-  const datos = Object.fromEntries(score.campos.map((c) => [c.id, leer(c)]));
+  const datos = { ...elec, ...Object.fromEntries(score.campos.map((c) => [c.id, leer(c)])) };
   const faltan = score.campos.filter((c) => datos[c.id] === null).length;
   const listo = score.campos.every((c) => datos[c.id] !== null && !Number.isNaN(datos[c.id]));
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {(score.elegir || []).map((e) => (
+        <label key={e.id} style={{ display: "block" }}>
+          <span style={{ display: "block", fontSize: "var(--fs-1)", fontWeight: 600, color: "var(--texto-sec)", marginBottom: 4 }}>{e.label}</span>
+          <select value={elec[e.id]} onChange={(ev) => { const v = ev.target.value; setElec((p) => ({ ...p, [e.id]: v })); }}
+            style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", fontSize: 16, borderRadius: 8, color: "var(--texto)", background: "var(--superficie)", border: "0.5px solid var(--borde)" }}>
+            {e.opciones.map((o) => <option key={o} value={o}>{o}</option>)}
+          </select>
+        </label>
+      ))}
       {score.campos.map((c) => {
         const malo = Number.isNaN(datos[c.id]);
         return (
