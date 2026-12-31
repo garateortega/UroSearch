@@ -5,7 +5,8 @@
 // fuente nueva.
 // ============================================================
 import { SCORES as SCORES_GO } from "../ginecologia/contenido";
-import { DOSIS, PESO_MIN, PESO_MAX, calcularDosis } from "./dosis";
+import { calcularDosis } from "../calculoDosis";
+import { DOSIS, PESO_MIN, PESO_MAX } from "./dosis";
 
 const SI_NO = (puntos) => [["No", 0], ["Sí", puntos]];
 const coma = (n) => String(n).replace(".", ",");

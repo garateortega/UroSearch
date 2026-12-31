@@ -12,9 +12,10 @@ import medicina_interna from "./medicina_interna";
 import ginecologia from "./ginecologia";
 import traumatologia from "./traumatologia";
 import pediatria from "./pediatria";
+import urgencia from "./urgencia";
 import { MARCA } from "../marca";
 
-export const PACKS = { urologia, general, anestesia, cirugia, medicina_interna, ginecologia, traumatologia, pediatria };
+export const PACKS = { urologia, general, anestesia, cirugia, medicina_interna, ginecologia, traumatologia, pediatria, urgencia };
 
 // Pack que usa LogbookPanel si nadie le pasa uno.
 export const PACK_POR_DEFECTO = urologia;
@@ -37,6 +38,7 @@ export function packIdDeEspecialidad(texto) {
   if (/ginec|obstet/.test(t)) return "ginecologia";
   if (/anestes/.test(t)) return "anestesia";
   if (/medicina interna/.test(t)) return "medicina_interna";
+  if (/medicina de (urgencia|emergencia)|(urgencio|emergencio)log/.test(t)) return "urgencia";
   return null;
 }
 

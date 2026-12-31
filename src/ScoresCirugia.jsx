@@ -1,5 +1,5 @@
 // ============================================================
-// SCORES DE LOS PACKS (calculadoras): cirugía, anestesiología, medicina interna, ginecología, traumatología y pediatría
+// SCORES DE LOS PACKS (calculadoras): cirugía, anestesiología, medicina interna, ginecología, traumatología, pediatría y urgencia
 // Los datos están en packs/<especialidad>/contenido.js. ASA y Tokyo parten sin
 // resultado: no se muestra una clase que nadie ha marcado.
 // ============================================================
@@ -172,7 +172,7 @@ export function ScoreNumeros({ score }) {
         {listo ? (
           <>
             <div style={{ fontSize: 28, fontWeight: 700, color: "var(--primario)" }}>{coma(score.calcular({ ...datos, ...ops }))}</div>
-            <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginTop: 2 }}>{score.interpretar(score.calcular({ ...datos, ...ops }))}</div>
+            <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginTop: 2 }}>{score.interpretar(score.calcular({ ...datos, ...ops }), datos)}</div>
           </>
         ) : <div style={pendiente}>{faltan === 0 ? "Revisa los valores marcados" : faltan === 1 ? "Falta 1 dato" : `Faltan ${faltan} datos`}</div>}
       </div>
@@ -223,7 +223,7 @@ export function ScoreGestacion({ score }) {
   );
 }
 
-// Dosis por peso (pediatría). Redondea lo justo para poder medirlo en la jeringa y
+// Dosis por peso (pediatría y urgencia). Redondea lo justo para poder medirlo en la jeringa y
 // muestra siempre la regla usada, para que se pueda comprobar a mano.
 const cifra = (v, decimales) => {
   const [ent, dec] = String(Number(v.toFixed(decimales))).split(".");
@@ -232,7 +232,8 @@ const cifra = (v, decimales) => {
 const enDosis = (v) => cifra(v, v < 1 ? 3 : v < 10 ? 2 : v < 100 ? 1 : 0);
 const enML = (v) => cifra(v, v < 10 ? 2 : v < 100 ? 1 : 0);
 const rango = (valores, f) => [...new Set(valores.map(f))].join(" a ");
-const regla = (d) => d.porKg == null ? "Dosis fija por tramo de peso"
+const regla = (d) => d.infusion ? (d.infusion.length > 1 ? "Del inicio al máximo habitual" : "Dosis fija")
+  : d.porKg == null ? "Dosis fija o por tramo de peso"
   : `${rango([].concat(d.porKg), (v) => cifra(v, 2))} ${d.unidad.replace("/h", "")}/kg${d.unidad.endsWith("/h") ? " por hora" : ""}${d.min ? `, mínimo ${cifra(d.min, 2)} ${d.unidad}` : ""}${d.max ? `, máximo ${cifra(d.max, 2)} ${d.unidad}` : ""}`;
 export function ScoreDosis({ score }) {
   const [texto, setTexto] = useState("");
@@ -261,8 +262,8 @@ export function ScoreDosis({ score }) {
                   <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-sec)", marginTop: 1 }}>{d.via}</div>
                   {!r ? <div style={{ ...pendiente, marginTop: 5 }}>Solo desde {cifra(d.minKg, 1)} kg</div> : (
                     <div style={{ fontSize: 18, fontWeight: 700, color: "var(--texto)", margin: "5px 0 3px" }}>
-                      {rango(r.valores, enDosis)} {d.unidad.replace("/h", " por hora")}
-                      {r.mL && <span style={{ color: "var(--primario)" }}> = {rango(r.mL, enML)} mL</span>}
+                      {rango(r.valores, enDosis)} {d.infusion ? `${d.unidad}${d.porKilo ? "/kg" : ""}/min` : d.unidad.replace("/h", " por hora")}
+                      {r.mL && <span style={{ color: "var(--primario)" }}> = {rango(r.mL, enML)} mL{(d.infusion || d.unidad.endsWith("/h")) && " por hora"}</span>}
                       {(r.tope || r.piso) && <span style={{ marginLeft: 8, padding: "2px 7px", borderRadius: 6, fontSize: "var(--fs-0)", fontWeight: 600, color: "var(--alerta)", border: "0.5px solid var(--alerta)", whiteSpace: "nowrap" }}>{r.tope ? "Dosis máxima" : "Dosis mínima"}</span>}
                     </div>
                   )}

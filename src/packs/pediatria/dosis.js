@@ -1,12 +1,7 @@
 // ============================================================
 // PEDIATRÍA — DOSIS POR PESO
-// Datos de la calculadora. Las aprueba el equipo antes de publicarse: no
-// cambiarlas sin citar una fuente nueva.
-//   porKg     dosis por kilo; [desde, hasta] si es un rango
-//   fija      kg → dosis, para las que van por tramos de peso
-//   max, min  tope y mínimo por dosis, en la misma unidad
-//   conc      cuánto trae cada mL de la solución escrita en `solucion`
-//   minKg     bajo ese peso no se calcula
+// Datos de la calculadora; el formato se explica en ../calculoDosis.js. Las aprueba
+// el equipo antes de publicarse: no cambiarlas sin citar una fuente nueva.
 // ============================================================
 const tramo = (corte1, corte2, a, b, c) => (kg) => (kg <= corte1 ? a : kg <= corte2 ? b : c);
 
@@ -57,16 +52,3 @@ export const DOSIS = [
     { nombre: "Ondansetrón", via: "Oral, dosis única. Desde los 6 meses", fija: tramo(15, 30, 2, 4, 8), unidad: "mg", minKg: 8 },
   ] },
 ];
-
-// Devuelve null bajo el peso mínimo. `valores` trae uno o dos números (rango).
-export function calcularDosis(item, kg) {
-  if (item.minKg && kg < item.minKg) return null;
-  const crudos = item.fija ? [item.fija(kg)] : [].concat(item.porKg).map((d) => d * kg);
-  const valores = crudos.map((v) => Math.min(Math.max(v, item.min || 0), item.max || Infinity));
-  return {
-    valores,
-    tope: !!item.max && crudos.some((v) => v > item.max),
-    piso: !!item.min && crudos.some((v) => v < item.min),
-    mL: item.conc ? valores.map((v) => v / item.conc) : null,
-  };
-}
