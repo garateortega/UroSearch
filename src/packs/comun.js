@@ -1,7 +1,7 @@
 // ============================================================
 // VALORES COMPARTIDOS ENTRE PACKS
 // Lo quirúrgico (roles, lugares, palabras) lo usan urología, cirugía,
-// ginecología y el pack general. Los packs no quirúrgicos (anestesia,
+// ginecología, traumatología y el pack general. Los packs no quirúrgicos (anestesia,
 // medicina interna) definen los suyos con la misma forma.
 // ============================================================
 
