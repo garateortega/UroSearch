@@ -1,0 +1,105 @@
+// ============================================================
+// PACK DE ANATOMÍA PATOLÓGICA — LOGBOOK
+// Primera versión, para que el programa la revise y la ajuste.
+// Registra casos informados (biopsias, piezas, citologías, autopsias), no cirugías.
+// ============================================================
+import { instruccionesExtraccion } from "../comun";
+import base from "../medicina_interna/logbook";
+
+const CATEGORIAS = ["Biopsia pequeña", "Pieza quirúrgica", "Biopsia rápida", "Citología", "Punción con aguja fina", "Autopsia", "Inmunohistoquímica o molecular", "Otro"];
+
+export default {
+  ...base,
+  categorias: CATEGORIAS,
+  categoriaBox: "Punción con aguja fina",
+  procedimientosBox: ["Punción de tiroides", "Punción de ganglio", "Punción de mama", "Punción de glándula salival", "Punción de partes blandas"],
+  // Gana la primera que calce: lo específico va antes.
+  familias: [
+    [/autopsia|necropsia/,                                             "Autopsia"],
+    [/rapida|congelacion|intraoperatoria|contemporanea/,               "Biopsia rápida"],
+    [/ganglio\s*centinela/,                                            "Ganglio centinela"],
+    [/puncion.*tiroid|\bpaaf\b.*tiroid|tiroid.*(puncion|\bpaaf\b)/,    "Punción de tiroides"],
+    [/puncion|\bpaaf\b|\bpaf\b/,                                       "Punción con aguja fina"],
+    [/\bpap\b|papanicolau|papanicolaou|citologia.*(cervic|cuello)/,    "Citología cervical"],
+    [/citologia.*(orina|urinari)/,                                     "Citología de orina"],
+    [/citologi|liquido\s*(pleural|ascitico|peritoneal|pericardico)/,   "Citología de líquidos"],
+    [/inmunohistoquim|\bihq\b/,                                        "Inmunohistoquímica"],
+    [/\bfish\b|hibridacion|molecular|secuenciacion|\bpcr\b/,           "Estudio molecular"],
+    [/placenta/,                                                       "Placenta"],
+    [/vesicula|colecistectomia/,                                       "Vesícula biliar"],
+    [/apendic/,                                                        "Apéndice"],
+    [/(biopsia|polip).*(colon|recto|rectal)|polipectomia/,             "Biopsia o pólipo de colon"],
+    [/colectomia|hemicolectomia|sigmoidectomia|(reseccion|pieza).*(colon|recto)/, "Pieza de colon o recto"],
+    [/biopsia.*(gastric|estomago|antr)/,                               "Biopsia gástrica"],
+    [/gastrectomia/,                                                   "Gastrectomía"],
+    [/mastectomia|(tumorectomia|mastectomia\s*parcial).*mama|pieza.*mama/, "Pieza de mama"],
+    [/biopsia.*mama|mama.*(core|trucut)/,                              "Biopsia de mama"],
+    [/prostatectomia/,                                                 "Prostatectomía"],
+    [/biopsia.*prostat/,                                               "Biopsia de próstata"],
+    [/nefrectomia/,                                                    "Nefrectomía"],
+    [/biopsia\s*renal|biopsia.*rinon/,                                 "Biopsia renal"],
+    [/\brtu\b|reseccion\s*transuretral|cistectomia|vejiga/,            "Vejiga"],
+    [/\bcono\b|conizacion|\bleep\b|\basa\b/,                           "Cono o asa de cuello uterino"],
+    [/biopsia.*(cervic|cuello\s*uterino)/,                             "Biopsia de cuello uterino"],
+    [/histerectomia/,                                                  "Histerectomía"],
+    [/endometri/,                                                      "Biopsia de endometrio"],
+    [/ovari|anexo|salping/,                                            "Ovario y trompa"],
+    [/tiroidectomia|lobectomia\s*tiroid/,                              "Tiroidectomía"],
+    [/lobectomia|pulmon/,                                              "Pulmón"],
+    [/linfoma|ganglio|linfaden/,                                       "Ganglio linfático"],
+    [/medula\s*osea/,                                                  "Biopsia de médula ósea"],
+    [/biopsia\s*hepatica|higado/,                                      "Biopsia hepática"],
+    [/melanoma|nevo|piel|cutane/,                                      "Piel"],
+    [/sarcoma|partes\s*blandas/,                                       "Partes blandas"],
+  ],
+  lugares: [["laboratorio", "🔬 Laboratorio", "🔬 Laboratorio"], ["pabellon", "🔪 Pabellón (rápida)", "🔪 Pabellón"], ["box", "💉 Box de punción", "💉 Box"], ["autopsia", "🏛️ Sala de autopsia", "🏛️ Autopsia"], ["remota", "💻 Patología digital", "💻 Digital"]],
+  filtroLugares: [["todos", "Todos los lugares"], ["laboratorio", "Solo laboratorio"], ["pabellon", "Solo pabellón"], ["box", "Solo box de punción"], ["autopsia", "Solo sala de autopsia"], ["remota", "Solo patología digital"]],
+  momentos: {
+    intraoperatoria: { boton: "🔬 Durante el proceso", etiqueta: "Durante el proceso", corto: "Proceso", plural: "Durante el proceso", donde: "Ocurridos antes de firmar el informe", certificado: "Incidentes durante el proceso" },
+    postoperatoria: { boton: "📝 Después del informe", etiqueta: "Posterior al informe", corto: "Después", plural: "Posteriores", donde: "Ocurridos después de firmar el informe", certificado: "Posteriores al informe" },
+    ambas: { etiqueta: "Durante y después", corto: "Durante+después" },
+  },
+  terminos: {
+    ...base.terminos,
+    reg1: "caso", regN: "casos", Reg1: "Caso", RegN: "Casos",
+    protocolo: "registro del caso", protocolos: "registros de casos", PROTOCOLO: "CASO",
+    comoPrincipal: "Informados por mí", comoPrincipalCorto: "informados por mí", comoPrincipalBreve: "Informados por mí",
+    principal: "informados", Principal: "Informado por",
+    dxPre: "Diagnóstico clínico / motivo", dxPost: "Diagnóstico histológico o citológico",
+    graficoTiempo: "Duración por caso (orden cronológico)",
+    certificadoTitulo: "CERTIFICADO DE CASOS INFORMADOS", certificadoSubtitulo: "Registro personal de casos de anatomía patológica",
+    control: "Seguimiento del caso",
+    complementar: "🔬 Complementar después (técnicas / seguimiento)", botonComplementar: "➕ Técnicas / seguimiento",
+    complementoAyuda: "Puedes dejar esto vacío ahora y editarlo cuando lleguen las técnicas o el seguimiento",
+    abrevN: "casos",
+  },
+  camposExtra: [
+    { id: "organo", etiqueta: "Órgano o sistema", tipo: "texto" },
+    { id: "etapa", etiqueta: "Etapa realizada", tipo: "opciones", opciones: ["Solo macroscopía", "Solo microscopía", "Macroscopía y microscopía", "Punción"] },
+    { id: "concordancia", etiqueta: "Concordancia entre rápida y definitiva", tipo: "opciones", opciones: ["Concuerda", "Difiere sin cambiar el manejo", "Difiere y cambia el manejo", "Diferida al definitivo"] },
+    { id: "supervisor", etiqueta: "Supervisado por", tipo: "texto" },
+  ],
+  ia: {
+    ...base.ia,
+    instrucciones: instruccionesExtraccion({
+      documento: "informe o registro de anatomía patológica",
+      ejemplos: "'Biopsia gástrica', 'Pieza de colon', 'Biopsia rápida de ganglio', 'Punción de tiroides'",
+      categorias: CATEGORIAS,
+      observaciones: "número de muestra, tamaño, márgenes, técnicas pedidas, correlación con la clínica",
+    }),
+    sistema: "Eres un extractor de datos clínicos de informes de anatomía patológica. Respondes exclusivamente con JSON válido. No almacenes, registres ni retengas los datos personales de los pacientes que aparezcan en las imágenes.",
+    resumenSistema: base.ia.resumenSistema.replace("un internista", "un patólogo"),
+    resumenPedido: "Analiza esta casuística de logbook de anatomía patológica y dame conclusiones:",
+  },
+  textos: {
+    ...base.textos,
+    procPlaceholder: "Ej: Pieza de colon",
+    procBoxPlaceholder: "Ej: Punción de tiroides",
+    biopsiaPlaceholder: "Ej: MLH1 y PMS2 perdidas, MSH2 y MSH6 conservadas",
+    controlImagenPlaceholder: "Ej: correlación con resonancia, concuerda",
+    controlEvolucionPlaceholder: "Ej: pieza definitiva confirma el diagnóstico",
+    evolucionRapidaPlaceholder: "Ej: concuerda con la pieza",
+    complicacionPlaceholder: "Ej: muestra sin rotular, resuelta con pabellón",
+    observacionesEtiqueta: "Observaciones (tamaño, márgenes, técnicas, dudas…)",
+  },
+};

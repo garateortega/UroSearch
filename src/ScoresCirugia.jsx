@@ -1,5 +1,5 @@
 // ============================================================
-// SCORES DE LOS PACKS (calculadoras): cirugía, anestesiología, medicina interna, ginecología, traumatología, pediatría, urgencia, medicina familiar y psiquiatría
+// SCORES DE LOS PACKS (calculadoras): cirugía, anestesiología, medicina interna, ginecología, traumatología, pediatría, urgencia, medicina familiar, psiquiatría y anatomía patológica
 // Los datos están en packs/<especialidad>/contenido.js. ASA y Tokyo parten sin
 // resultado: no se muestra una clase que nadie ha marcado.
 // ============================================================

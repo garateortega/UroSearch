@@ -16,9 +16,10 @@ import urgencia from "./urgencia";
 import familiar from "./familiar";
 import psiquiatria from "./psiquiatria";
 import psiquiatria_infantil from "./psiquiatria_infantil";
+import patologia from "./patologia";
 import { MARCA } from "../marca";
 
-export const PACKS = { urologia, general, anestesia, cirugia, medicina_interna, ginecologia, traumatologia, pediatria, urgencia, familiar, psiquiatria, psiquiatria_infantil };
+export const PACKS = { urologia, general, anestesia, cirugia, medicina_interna, ginecologia, traumatologia, pediatria, urgencia, familiar, psiquiatria, psiquiatria_infantil, patologia };
 
 // Pack que usa LogbookPanel si nadie le pasa uno.
 export const PACK_POR_DEFECTO = urologia;
@@ -44,6 +45,7 @@ export function packIdDeEspecialidad(texto) {
   if (/medicina de (urgencia|emergencia)|(urgencio|emergencio)log/.test(t)) return "urgencia";
   if (/medicina (general )?familiar|medicin[ao] de familia|medico familiar|familiar y comunitari/.test(t)) return "familiar";
   if (/psiquiatr/.test(t) && !/enferm/.test(t)) return /infan|adolesc|pediat|nin[oa]s/.test(t) ? "psiquiatria_infantil" : "psiquiatria";
+  if (/anatomia patol|anatomopatolog|\bpatolog(o|a|ia)\b/.test(t) && !/patologia (de|del|cervical|mamaria|bucal|oral)\b/.test(t)) return "patologia";
   return null;
 }
 

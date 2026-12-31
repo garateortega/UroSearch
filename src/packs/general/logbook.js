@@ -1,7 +1,7 @@
 // ============================================================
 // PACK GENERAL — LOGBOOK (Camvebra)
 // Lo usan las especialidades que todavía no tienen pack propio
-// (anatomía patológica, radiología…). Misma forma que
+// (radiología, oftalmología…). Misma forma que
 // packs/urologia/logbook.js, sin nada específico de una especialidad.
 // ============================================================
 
