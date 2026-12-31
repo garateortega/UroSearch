@@ -1,5 +1,5 @@
 // ============================================================
-// SCORES DE LOS PACKS (calculadoras): cirugía, anestesiología, medicina interna, ginecología, traumatología, pediatría y urgencia
+// SCORES DE LOS PACKS (calculadoras): cirugía, anestesiología, medicina interna, ginecología, traumatología, pediatría, urgencia y medicina familiar
 // Los datos están en packs/<especialidad>/contenido.js. ASA y Tokyo parten sin
 // resultado: no se muestra una clase que nadie ha marcado.
 // ============================================================
@@ -172,7 +172,7 @@ export function ScoreNumeros({ score }) {
         {listo ? (
           <>
             <div style={{ fontSize: 28, fontWeight: 700, color: "var(--primario)" }}>{coma(score.calcular({ ...datos, ...ops }))}</div>
-            <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginTop: 2 }}>{score.interpretar(score.calcular({ ...datos, ...ops }), datos)}</div>
+            <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)", marginTop: 2 }}>{score.interpretar(score.calcular({ ...datos, ...ops }), { ...datos, ...ops })}</div>
           </>
         ) : <div style={pendiente}>{faltan === 0 ? "Revisa los valores marcados" : faltan === 1 ? "Falta 1 dato" : `Faltan ${faltan} datos`}</div>}
       </div>

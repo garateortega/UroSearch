@@ -8952,9 +8952,9 @@ function CirugiasBiblioteca() {
         </div>
         {seleccionado.tipo === "crisis" ? (
           <div style={{background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"16px"}}>
-            <Section titulo="👁 Reconocer" items={seleccionado.reconocer} color="var(--alerta)"/>
-            <Section titulo="⚡ Actuar" items={seleccionado.actuar} color="var(--peligro)"/>
-            <Section titulo="🛌 Después" items={seleccionado.despues}/>
+            <Section titulo={seleccionado.rotulos?.[0] || "👁 Reconocer"} items={seleccionado.reconocer} color="var(--alerta)"/>
+            <Section titulo={seleccionado.rotulos?.[1] || "⚡ Actuar"} items={seleccionado.actuar} color={seleccionado.rotulos ? "var(--exito)" : "var(--peligro)"}/>
+            <Section titulo={seleccionado.rotulos?.[2] || "🛌 Después"} items={seleccionado.despues}/>
           </div>
         ) : (<>
         <div style={{background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"16px",marginBottom:14}}>
