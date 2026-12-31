@@ -11,9 +11,10 @@ import cirugia from "./cirugia";
 import medicina_interna from "./medicina_interna";
 import ginecologia from "./ginecologia";
 import traumatologia from "./traumatologia";
+import pediatria from "./pediatria";
 import { MARCA } from "../marca";
 
-export const PACKS = { urologia, general, anestesia, cirugia, medicina_interna, ginecologia, traumatologia };
+export const PACKS = { urologia, general, anestesia, cirugia, medicina_interna, ginecologia, traumatologia, pediatria };
 
 // Pack que usa LogbookPanel si nadie le pasa uno.
 export const PACK_POR_DEFECTO = urologia;
@@ -29,6 +30,8 @@ export function packIdDeEspecialidad(texto) {
   if (/\burolog/.test(t)) return "urologia";   // \b: "neurología" también contiene "urolog"
   // Antes que cirugía: "cirugía ortopédica" es traumatología. La ortopedia dental no.
   if (/traumatolog|ortoped/.test(t) && !/maxil|dent/.test(t)) return "traumatologia";
+  // Cirugía y psiquiatría infantil no son pediatría: siguen su propio camino.
+  if (/pediatr|neonatolog/.test(t) && !/cirug|cirujan|psiquiatr/.test(t)) return "pediatria";
   // Otras cirugías (plástica, cardíaca, infantil…) no son cirugía general: siguen con el pack del sitio.
   if (/cirug|cirujan/.test(t) && !/plastic|reconstruc|cardi|torac|vascular|neuro|pediatr|infantil|maxilo|dental/.test(t)) return "cirugia";
   if (/ginec|obstet/.test(t)) return "ginecologia";

@@ -44,7 +44,7 @@ import { packDelUsuario, fijarUsuarioActivo, esp } from "./packs";   // Camvebra
 import { aplicarIdentidad } from "./identidades";   // Camvebra · paso 4c: nombre, ícono y colores de la especialidad
 import { puedeEditarPaciente, puedeEditarRegistro, esAnestesia, datosEspecialidad, INTERNOS_ESCRIBEN, VARIAS_ESPECIALIDADES, ESPECIALIDADES_EXTRA, claveEspecialidad, claveDelUsuario, nombreEspecialidad } from "./multiespecialidad";   // Camvebra: grupos con varias especialidades
 import HistorialPacientes from "./HistorialPacientes";   // quién hizo qué en cada paciente
-import { ScorePesos, ScoreASA, ScoreTokyo, ScoreGrupos, ScoreNumeros, ScoreGestacion } from "./ScoresCirugia";
+import { ScorePesos, ScoreASA, ScoreTokyo, ScoreGrupos, ScoreNumeros, ScoreGestacion, ScoreDosis } from "./ScoresCirugia";
 import { MultiespecialidadEquipo, EtiquetaEspecialidad, EspecialidadesACargo, NotaInterconsulta, EspecialidadesExtraAdmin, SelectorEspecialidad, RotacionInterno, AvisoSoloObserva, LogisticaCirugia, IngresoLectura } from "./GruposMultiespecialidad";
 import { AnunciosAdmin, ultimoAnuncioPara } from "./anunciosCamvebra";   // Camvebra: anuncios por especialidad
 
@@ -3990,6 +3990,7 @@ function ScoresPanel() {
         {score.tipo === "grupos" && <ScoreGrupos score={score} />}
         {score.tipo === "numeros" && <ScoreNumeros score={score} />}
         {score.tipo === "gestacion" && <ScoreGestacion score={score} />}
+        {score.tipo === "dosis" && <ScoreDosis score={score} />}
         {score.fuente && <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginTop: 10, lineHeight: 1.5 }}>{score.fuente}</div>}
         {score.id === "damico" && <ScoreDAmico />}
         {score.id === "renal" && <ScoreRENAL />}

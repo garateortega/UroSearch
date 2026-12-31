@@ -1,5 +1,5 @@
 // ============================================================
-// SCORES DE LOS PACKS (calculadoras): cirugía, anestesiología, medicina interna, ginecología y traumatología
+// SCORES DE LOS PACKS (calculadoras): cirugía, anestesiología, medicina interna, ginecología, traumatología y pediatría
 // Los datos están en packs/<especialidad>/contenido.js. ASA y Tokyo parten sin
 // resultado: no se muestra una clase que nadie ha marcado.
 // ============================================================
@@ -107,16 +107,17 @@ export function ScoreTokyo() {
 
 // Una opción por grupo (ARISCAT, Aldrete, NEWS2). No da resultado hasta responder
 // todo. `interpretar` recibe el total, los puntos de cada grupo y la opción elegida.
-// Con `resultado` no hay puntos: muestra una categoría (monitoreo fetal).
+// Con `resultado` no hay puntos: muestra una categoría (monitoreo fetal). Un tercer
+// dato en el grupo es una aclaración bajo el título (Phoenix, PECARN).
 export function ScoreGrupos({ score }) {
   const [sel, setSel] = useState(() => score.grupos.map(() => null));
   const faltan = sel.filter((v) => v === null).length;
   const total = score.grupos.reduce((a, [, ops], i) => a + (sel[i] === null ? 0 : ops[sel[i]][1]), 0);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      {score.grupos.map(([titulo, ops], i) => (
+      {score.grupos.map(([titulo, ops, nota], i) => (
         <div key={titulo} role="radiogroup" aria-label={titulo}>
-          <div style={{ fontSize: "var(--fs-1)", fontWeight: 600, color: "var(--texto-sec)", marginBottom: 5 }}>{titulo}</div>
+          <div style={{ fontSize: "var(--fs-1)", fontWeight: 600, color: "var(--texto-sec)", marginBottom: 5 }}>{titulo}{nota && <span style={{ display: "block", fontSize: "var(--fs-0)", fontWeight: 400, color: "var(--texto-ter)", marginTop: 2, lineHeight: 1.45 }}>{nota}</span>}</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             {ops.map(([texto, puntos], k) => (
               <button key={texto} type="button" role="radio" aria-checked={sel[i] === k} onClick={() => setSel((p) => p.map((v, j) => (j === i ? k : v)))}
@@ -218,6 +219,62 @@ export function ScoreGestacion({ score }) {
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+// Dosis por peso (pediatría). Redondea lo justo para poder medirlo en la jeringa y
+// muestra siempre la regla usada, para que se pueda comprobar a mano.
+const cifra = (v, decimales) => {
+  const [ent, dec] = String(Number(v.toFixed(decimales))).split(".");
+  return ent.replace(/\B(?=(\d{3})+$)/g, ".") + (dec ? "," + dec : "");
+};
+const enDosis = (v) => cifra(v, v < 1 ? 3 : v < 10 ? 2 : v < 100 ? 1 : 0);
+const enML = (v) => cifra(v, v < 10 ? 2 : v < 100 ? 1 : 0);
+const rango = (valores, f) => [...new Set(valores.map(f))].join(" a ");
+const regla = (d) => d.porKg == null ? "Dosis fija por tramo de peso"
+  : `${rango([].concat(d.porKg), (v) => cifra(v, 2))} ${d.unidad.replace("/h", "")}/kg${d.unidad.endsWith("/h") ? " por hora" : ""}${d.min ? `, mínimo ${cifra(d.min, 2)} ${d.unidad}` : ""}${d.max ? `, máximo ${cifra(d.max, 2)} ${d.unidad}` : ""}`;
+export function ScoreDosis({ score }) {
+  const [texto, setTexto] = useState("");
+  const t = texto.trim().replace(",", ".");
+  const n = /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+  const kg = n >= score.pesoMin && n <= score.pesoMax ? n : null;
+  const malo = t !== "" && kg === null;
+  const chico = { fontSize: "var(--fs-0)", color: "var(--texto-ter)", lineHeight: 1.45 };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <label style={{ display: "block" }}>
+        <span style={{ display: "block", fontSize: "var(--fs-1)", fontWeight: 600, color: "var(--texto-sec)", marginBottom: 4 }}>Peso (kg)</span>
+        <input type="text" inputMode="decimal" autoComplete="off" placeholder="Ej: 12,5" value={texto} aria-invalid={malo} onChange={(e) => setTexto(e.target.value)}
+          style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", fontSize: 16, borderRadius: 8, color: "var(--texto)", background: "var(--superficie)", border: "0.5px solid " + (malo ? "var(--peligro)" : "var(--borde)") }} />
+        {malo && <span style={{ display: "block", fontSize: "var(--fs-0)", color: "var(--peligro)", marginTop: 3 }}>Revisa el peso: se espera entre {score.pesoMin} y {score.pesoMax} kg</span>}
+      </label>
+      {kg === null ? <div style={{ ...caja, ...pendiente, marginTop: 0 }}>Escribe el peso para ver las dosis</div> : score.dosis.map((g) => (
+        <section key={g.grupo}>
+          <div style={{ fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--primario)", margin: "8px 0 6px" }}>{g.grupo}</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {g.items.map((d) => {
+              const r = score.calcular(d, kg);
+              return (
+                <div key={d.nombre} style={{ border: "0.5px solid var(--borde)", borderRadius: 8, padding: "10px 12px", background: "var(--superficie)" }}>
+                  <div style={{ fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)" }}>{d.nombre}</div>
+                  <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-sec)", marginTop: 1 }}>{d.via}</div>
+                  {!r ? <div style={{ ...pendiente, marginTop: 5 }}>Solo desde {cifra(d.minKg, 1)} kg</div> : (
+                    <div style={{ fontSize: 18, fontWeight: 700, color: "var(--texto)", margin: "5px 0 3px" }}>
+                      {rango(r.valores, enDosis)} {d.unidad.replace("/h", " por hora")}
+                      {r.mL && <span style={{ color: "var(--primario)" }}> = {rango(r.mL, enML)} mL</span>}
+                      {(r.tope || r.piso) && <span style={{ marginLeft: 8, padding: "2px 7px", borderRadius: 6, fontSize: "var(--fs-0)", fontWeight: 600, color: "var(--alerta)", border: "0.5px solid var(--alerta)", whiteSpace: "nowrap" }}>{r.tope ? "Dosis máxima" : "Dosis mínima"}</span>}
+                    </div>
+                  )}
+                  <div style={chico}>{regla(d)}{d.solucion && `. Solución de ${d.solucion}`}</div>
+                  {d.nota && <div style={{ ...chico, color: "var(--texto-sec)", marginTop: 2 }}>{d.nota}</div>}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+      <div style={{ ...chico, color: "var(--texto-sec)", marginTop: 4 }}>Los mL dependen de la concentración: compárala con la de tu ampolla y confirma la dosis con otra persona antes de administrar.</div>
     </div>
   );
 }
