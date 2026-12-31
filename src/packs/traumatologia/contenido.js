@@ -3,6 +3,7 @@
 // Scores, fichas y temas. Cada uno lleva su fuente. Las dosis las aprueba
 // el equipo antes de publicarse: no cambiarlas sin citar una fuente nueva.
 // ============================================================
+import { INFUSION } from "../infusion";
 const SI_NO = (puntos) => [["No", 0], ["Sí", puntos]];
 
 // Gustilo-Anderson. Manda lo más grave: arteria, luego cobertura, luego daño.
@@ -267,6 +268,6 @@ export const TEMAS = [
 const CATEGORIAS = ["Todas", ...new Set(CIRUGIAS.map((p) => p.categoria))];
 
 export default {
-  scores: SCORES, cirugias: CIRUGIAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "de traumatología y ortopedia",
+  scores: [...SCORES, INFUSION], cirugias: CIRUGIAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "de traumatología y ortopedia",
   seccion: { icono: "📋", nombre: "Fichas", volver: "← Volver a fichas", buscar: "Buscar ficha...", cuenta: "fichas de traumatología y ortopedia", preparacion: "📋 Preparación", tecnica: "🔧 Técnica", despues: "🛌 Cuidados posteriores" },
 };

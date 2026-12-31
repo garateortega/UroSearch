@@ -1,6 +1,7 @@
 // Contenido de la Biblioteca para anestesiología: scores, técnicas, crisis y
 // temas de mapas. Propuesta aprobada por Sebastián; las dosis salen de la guía
 // que se cita en `fuente` de cada ficha.
+import { INFUSION } from "../infusion";
 export const SCORES = [
   { id: "asa", nombre: "ASA-PS", desc: "Estado físico preoperatorio (ASA)", tipo: "asa" },
   {
@@ -159,7 +160,7 @@ export const TEMAS = [
 const CATEGORIAS = ["Todas", ...new Set(CIRUGIAS.map((p) => p.categoria))];
 
 export default {
-  scores: SCORES, cirugias: CIRUGIAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "de anestesiología",
+  scores: [...SCORES, INFUSION], cirugias: CIRUGIAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "de anestesiología",
   // La sección «Cirugías» de la Biblioteca, con el nombre que le calza.
   seccion: { icono: "💉", nombre: "Técnicas", volver: "← Volver a técnicas", buscar: "Buscar técnica o crisis...", cuenta: "técnicas y crisis de anestesiología", preparacion: "📋 Preparación", tecnica: "💉 Técnica", despues: "🛌 Cuidados posteriores" },
 };

@@ -1,5 +1,6 @@
 // Contenido de la Biblioteca para cirugía general: scores, técnicas y temas de
 // mapas. Viene de SurgicSearch, con los ajustes clínicos aprobados por Sebastián.
+import { INFUSION } from "../infusion";
 export const SCORES = [
   {
     id: "alvarado", nombre: "Alvarado", desc: "Probabilidad de apendicitis aguda", tipo: "pesos", max: 10,
@@ -128,4 +129,4 @@ export const TEMAS = [
 // Solo las categorías que tienen algo: así ninguna se abre vacía.
 const CATEGORIAS = ["Todas", ...new Set(CIRUGIAS.map((p) => p.categoria))];
 
-export default { scores: SCORES, cirugias: CIRUGIAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "quirúrgicos" };
+export default { scores: [...SCORES, INFUSION], cirugias: CIRUGIAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "quirúrgicos" };

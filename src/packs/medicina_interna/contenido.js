@@ -1,6 +1,7 @@
 // Contenido de la Biblioteca para medicina interna: scores, fichas y temas de
 // mapas. Propuesta aprobada por Sebastián; las dosis salen de la guía internacional
 // vigente que se cita en `fuente` de cada ficha.
+import { INFUSION } from "../infusion";
 const SI_NO = (puntos) => [["No", 0], ["Sí", puntos]];
 
 // MELD 3.0 (Kim, Gastroenterology 2021). Bilirrubina, INR y creatinina parten en
@@ -244,7 +245,7 @@ export const TEMAS = [
 const CATEGORIAS = ["Todas", ...new Set(CIRUGIAS.map((p) => p.categoria))];
 
 export default {
-  scores: SCORES, cirugias: CIRUGIAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "de medicina interna",
+  scores: [...SCORES, INFUSION], cirugias: CIRUGIAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "de medicina interna",
   // La sección «Cirugías» de la Biblioteca, con el nombre que le calza.
   seccion: { icono: "📋", nombre: "Fichas", volver: "← Volver a fichas", buscar: "Buscar ficha...", cuenta: "fichas de medicina interna", preparacion: "📋 Preparación", tecnica: "💉 Técnica", despues: "🛌 Cuidados posteriores" },
 };

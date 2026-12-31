@@ -60,6 +60,9 @@ export function packDelUsuario(usuario) {
   return packPorId(packIdDeEspecialidad(usuario?.especialidad));
 }
 
+// Id del pack según el perfil, para lo que se busca por especialidad (enlaces).
+export const packIdDelUsuario = (usuario) => MARCA.packFijo || packIdDeEspecialidad(usuario?.especialidad) || "general";
+
 // ─── Especialidad activa (textos y prompts de App.jsx) ───
 // App.jsx la fija en cada render con el usuario conectado; las funciones que
 // arman prompts fuera de los componentes la leen con esp().

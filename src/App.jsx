@@ -41,10 +41,12 @@ import { guardarSnapshot, leerSnapshot } from "./offlineCache";
 import { Ico } from "./iconos";
 import { encolar, procesarCola, pendientesCount } from "./offlineQueue";
 import { MARCA, nombreSitio, svgLogoCamvebra } from "./marca";   // Camvebra · paso 1: nombre, logo y colores según el sitio
-import { packDelUsuario, fijarUsuarioActivo, esp } from "./packs";   // Camvebra · pasos 2 y 3: especialidad del usuario y su logbook
+import { packDelUsuario, packIdDelUsuario, fijarUsuarioActivo, esp } from "./packs";   // Camvebra · pasos 2 y 3: especialidad del usuario y su logbook
 import { aplicarIdentidad } from "./identidades";   // Camvebra · paso 4c: nombre, ícono y colores de la especialidad
 import { puedeEditarPaciente, puedeEditarRegistro, esAnestesia, datosEspecialidad, INTERNOS_ESCRIBEN, VARIAS_ESPECIALIDADES, ESPECIALIDADES_EXTRA, claveEspecialidad, claveDelUsuario, nombreEspecialidad } from "./multiespecialidad";   // Camvebra: grupos con varias especialidades
 import HistorialPacientes from "./HistorialPacientes";   // quién hizo qué en cada paciente
+import { BIBLIOTECA_EXTRA, useFavoritos } from "./favoritos";
+import { ChecklistCrisis, Estrella, EnlacesPanel, ScoreInfusion } from "./BibliotecaExtra";   // checklist, favoritos, enlaces e infusiones (no en urosearch.com)
 import { ScorePesos, ScoreASA, ScoreTokyo, ScoreGrupos, ScoreNumeros, ScoreGestacion, ScoreDosis } from "./ScoresCirugia";
 import { MultiespecialidadEquipo, EtiquetaEspecialidad, EspecialidadesACargo, NotaInterconsulta, EspecialidadesExtraAdmin, SelectorEspecialidad, RotacionInterno, AvisoSoloObserva, LogisticaCirugia, IngresoLectura } from "./GruposMultiespecialidad";
 import { AnunciosAdmin, ultimoAnuncioPara } from "./anunciosCamvebra";   // Camvebra: anuncios por especialidad
@@ -1428,7 +1430,7 @@ const ICONO_SUBTAB = {
   interconsultas: "interconsultas", seguimiento: "seguimiento", comites: "comites", ingresos: "ingresos",
   // Biblioteca
   cirugias: "cirugias", videos: "videos", preguntas: "preguntas", medicamentos: "medicamentos",
-  protocolos: "protocolos", scores: "scores", documentos: "notas",
+  protocolos: "protocolos", scores: "scores", documentos: "notas", enlaces: "web",
   // Logbook
   lista: "logbook", nueva: "foto", metricas: "metricas",
 };
@@ -3974,7 +3976,8 @@ function ProtocolosPanel({ currentUser, isAdmin, contexto, equipos = [] }) {
   );
 }
 
-function ScoresPanel() {
+function ScoresPanel({ currentUser }) {
+  const fav = useFavoritos(currentUser?.id, leerFlagsVistos, marcarFlagVisto);
   const [abierto, setAbierto] = useState(null);
   const { scores, adjetivo } = biblioteca();
   const score = scores.find(s => s.id === abierto);
@@ -3990,7 +3993,7 @@ function ScoresPanel() {
     return (
       <div style={{ padding: "16px", flex: 1, overflowY: "auto" }}>
         <button onClick={() => setAbierto(null)} style={{ background: "none", border: "none", color: "var(--texto-sec)", fontSize: "var(--fs-2)", cursor: "pointer", marginBottom: 12, padding: 0 }}>← Volver a scores</button>
-        <div style={{ fontSize: 18, fontWeight: 700, color: "var(--texto)", marginBottom: 2 }}>{score.nombre}</div>
+        <div style={{ fontSize: 18, fontWeight: 700, color: "var(--texto)", marginBottom: 2 }}>{score.nombre} <Estrella fav={fav} id={"s:" + score.id} nombre={score.nombre} /></div>
         <div style={{ fontSize: "var(--fs-2)", color: "var(--texto-sec)", marginBottom: 14 }}>{score.desc}</div>
         {score.tipo === "suma" && <ScoreSuma score={score} />}
         {score.tipo === "checks" && <ScoreChecks score={score} />}
@@ -4002,6 +4005,7 @@ function ScoresPanel() {
         {score.tipo === "numeros" && <ScoreNumeros score={score} />}
         {score.tipo === "gestacion" && <ScoreGestacion score={score} />}
         {score.tipo === "dosis" && <ScoreDosis score={score} />}
+        {score.tipo === "infusion" && <ScoreInfusion />}
         {score.fuente && <div style={{ fontSize: "var(--fs-0)", color: "var(--texto-ter)", marginTop: 10, lineHeight: 1.5 }}>{score.fuente}</div>}
         {score.id === "damico" && <ScoreDAmico />}
         {score.id === "renal" && <ScoreRENAL />}
@@ -4018,13 +4022,13 @@ function ScoresPanel() {
     <div style={{ padding: "16px", flex: 1, overflowY: "auto" }}>
       <div style={{ fontSize: "var(--fs-2)", color: "var(--texto-sec)", marginBottom: 12 }}>Calculadoras de los principales scores {adjetivo}</div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {[...scores].sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" })).map(s => (
+        {fav.ordenar([...scores].sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" })), (s) => "s:" + s.id).map(s => (
           <div key={s.id} onClick={() => setAbierto(s.id)} style={{ background: "var(--superficie)", border: "0.5px solid var(--borde)", borderRadius: 10, padding: "13px 14px", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <div>
               <div style={{ fontSize: "var(--fs-3)", fontWeight: 600, color: "var(--texto)" }}>{s.nombre}</div>
               <div style={{ fontSize: "var(--fs-1)", color: "var(--texto-sec)" }}>{s.desc}</div>
             </div>
-            <span style={{ color: "var(--primario)", fontSize: 18 }}>›</span>
+            <span style={{ display: "flex", alignItems: "center", gap: 12, color: "var(--primario)", fontSize: 18 }}><Estrella fav={fav} id={"s:" + s.id} nombre={s.nombre} />›</span>
           </div>
         ))}
       </div>
@@ -8916,7 +8920,8 @@ const PROTOCOLOS_CIRUGIAS = [
 
 const CATEGORIAS_CIRUGIAS = ["Todas", "Oncología", "Litiasis", "Derivaciones", "Trasplante", "Funcional", "Otras"];
 
-function CirugiasBiblioteca() {
+function CirugiasBiblioteca({ currentUser }) {
+  const fav = useFavoritos(currentUser?.id, leerFlagsVistos, marcarFlagVisto);
   const { cirugias, categorias, adjetivo } = biblioteca();
   const T = seccionCirugias();
   const [guardada, setSeleccionado] = usePersistedState("uro_cir_sel", null);
@@ -8954,7 +8959,7 @@ function CirugiasBiblioteca() {
         <button onClick={()=>setSeleccionado(null)} style={{background:"none",border:"none",color:"var(--texto-sec)",fontSize:"var(--fs-2)",cursor:"pointer",marginBottom:12,padding:0}}>{T.volver}</button>
         <div style={{background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"16px",marginBottom:14}}>
           <div style={{fontSize:"var(--fs-0)",fontWeight:500,color:"var(--primario)",marginBottom:4}}>{seleccionado.categoria}</div>
-          <div style={{fontSize:18,fontWeight:600,color:"var(--texto)",marginBottom:8}}>{seleccionado.titulo}</div>
+          <div style={{fontSize:18,fontWeight:600,color:"var(--texto)",marginBottom:8}}>{seleccionado.titulo} <Estrella fav={fav} id={"f:" + seleccionado.id} nombre={seleccionado.titulo} /></div>
           <div style={{fontSize:"var(--fs-2)",color:"var(--texto-sec)",lineHeight:1.5,marginBottom:10}}>{seleccionado.descripcion}</div>
           {seleccionado.duracion && <div style={{display:"flex",gap:14,fontSize:"var(--fs-0)",color:"var(--texto-ter)",paddingTop:8,borderTop:"0.5px solid var(--fondo)"}}>
             <span>⏱ Duración: <strong style={{color:"var(--texto)"}}>{seleccionado.duracion}</strong></span>
@@ -8964,8 +8969,11 @@ function CirugiasBiblioteca() {
         {seleccionado.tipo === "crisis" ? (
           <div style={{background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"16px"}}>
             <Section titulo={seleccionado.rotulos?.[0] || "👁 Reconocer"} items={seleccionado.reconocer} color="var(--alerta)"/>
+            {/* Urgencias: pasos que se marcan. Las fichas de control o de informe (con rótulos propios) se leen. */}
+            {BIBLIOTECA_EXTRA && !seleccionado.rotulos ? <ChecklistCrisis key={seleccionado.id} ficha={seleccionado} usuarioId={currentUser?.id}/> : (<>
             <Section titulo={seleccionado.rotulos?.[1] || "⚡ Actuar"} items={seleccionado.actuar} color={seleccionado.rotulos ? "var(--exito)" : "var(--peligro)"}/>
             <Section titulo={seleccionado.rotulos?.[2] || "🛌 Después"} items={seleccionado.despues}/>
+            </>)}
           </div>
         ) : (<>
         <div style={{background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"16px",marginBottom:14}}>
@@ -9000,10 +9008,10 @@ function CirugiasBiblioteca() {
         <div style={{textAlign:"center",padding:"40px 20px",color:"var(--texto-ter)",fontSize:"var(--fs-2)"}}>Ningún procedimiento coincide</div>
       ) : (
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(240px,1fr))",gap:10}}>
-          {filtrados.map(p => (
+          {fav.ordenar(filtrados, (p) => "f:" + p.id).map(p => (
             <div key={p.id} onClick={()=>setSeleccionado(p)} style={{background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"12px 14px",cursor:"pointer",borderLeft:"3px solid var(--primario)"}}>
               <div style={{fontSize:"var(--fs-xs)",fontWeight:500,color:"var(--primario)",marginBottom:4,textTransform:"uppercase",letterSpacing:"0.3px"}}>{p.categoria}</div>
-              <div style={{fontSize:"var(--fs-2)",fontWeight:500,color:"var(--texto)",marginBottom:6}}>{p.titulo}</div>
+              <div style={{fontSize:"var(--fs-2)",fontWeight:500,color:"var(--texto)",marginBottom:6,display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8}}>{p.titulo}<Estrella fav={fav} id={"f:" + p.id} nombre={p.titulo} /></div>
               <div style={{fontSize:"var(--fs-0)",color:"var(--texto-sec)",lineHeight:1.4,marginBottom:8,overflow:"hidden",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical"}}>{p.descripcion}</div>
               {p.duracion && <div style={{display:"flex",gap:8,fontSize:"var(--fs-xs)",color:"var(--texto-ter)"}}>
                 <span>⏱ {p.duracion}</span>
@@ -9142,11 +9150,12 @@ function ConocimientoHub({ conocimiento, setConocimiento, isAdmin, currentUser, 
 
       {subTab === "videos" && <VideoLibrary videos={videos} setVideos={setVideos} isAdmin={isAdmin} setPlayingVideo={setPlayingVideo}/>}
 
-      {subTab === "cirugias" && <CirugiasBiblioteca/>}
+      {subTab === "cirugias" && <CirugiasBiblioteca currentUser={currentUser}/>}
       {subTab === "preguntas" && <PreguntasPanel currentUser={currentUser} isAdmin={isAdmin}/>}
       {subTab === "medicamentos" && <MedicamentosPanel currentUser={currentUser} isAdmin={isAdmin}/>}
       {subTab === "protocolos" && <ProtocolosPanel currentUser={currentUser} isAdmin={isAdmin}/>}
-      {subTab === "scores" && <ScoresPanel/>}
+      {subTab === "scores" && <ScoresPanel currentUser={currentUser}/>}
+      {subTab === "enlaces" && BIBLIOTECA_EXTRA && <EnlacesPanel packId={packIdDelUsuario(currentUser)} especialidad={esp().Nombre}/>}
 
       {subTab === "documentos" && isAdmin && <ConocimientoPanel conocimiento={conocimiento} setConocimiento={setConocimiento} isAdmin={isAdmin}/>}
       {subTab === "imagenes" && isAdmin && <ImagenesChatPanel imagenesChat={imagenesChat} setImagenesChat={setImagenesChat} currentUser={currentUser}/>}
@@ -19752,6 +19761,7 @@ if (!currentUser) {
         ...(!fnOculta(config, "biblio:preguntas") ? [["preguntas", "❓ Preguntas"]] : []),
         ...(esp().esUrologia && !fnOculta(config, "biblio:medicamentos") ? [["medicamentos", "💊 Medicamentos"]] : []),
         ...(biblioteca().scores.length && !fnOculta(config, "biblio:scores") ? [["scores", "🧮 Scores"]] : []),
+        ...(BIBLIOTECA_EXTRA ? [["enlaces", "🌐 Enlaces"]] : []),
         ...(isAdmin ? [["documentos", "📄 Documentos"]] : []),
         ...(isAdmin ? [["imagenes", "🖼 Imágenes del chat"]] : []),
       ],

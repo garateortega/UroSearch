@@ -5,6 +5,7 @@
 // citar una fuente nueva. Las fichas y scores que comparte con medicina interna
 // se toman de ese pack: corregirlos allá los corrige en ambos.
 // ============================================================
+import { INFUSION } from "../infusion";
 import { SCORES as SCORES_MI, CIRUGIAS as FICHAS_MI } from "../medicina_interna/contenido";
 import { calcularDosis } from "../calculoDosis";
 import { DOSIS, PESO_MIN, PESO_MAX } from "./dosis";
@@ -316,6 +317,6 @@ export const TEMAS = [
 const CATEGORIAS = ["Todas", ...new Set(CIRUGIAS.map((p) => p.categoria))];
 
 export default {
-  scores: SCORES, cirugias: CIRUGIAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "de medicina de urgencia",
+  scores: [...SCORES, INFUSION], cirugias: CIRUGIAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "de medicina de urgencia",
   seccion: { icono: "📋", nombre: "Fichas", volver: "← Volver a fichas", buscar: "Buscar ficha...", cuenta: "fichas de urgencia", preparacion: "📋 Preparación", tecnica: "🔧 Técnica", despues: "🛌 Cuidados posteriores" },
 };

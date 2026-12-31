@@ -4,6 +4,7 @@
 // dosis las aprueba el equipo antes de publicarse: no cambiarlas sin citar una
 // fuente nueva.
 // ============================================================
+import { INFUSION } from "../infusion";
 import { SCORES as SCORES_GO } from "../ginecologia/contenido";
 import { calcularDosis } from "../calculoDosis";
 import { DOSIS, PESO_MIN, PESO_MAX } from "./dosis";
@@ -302,6 +303,6 @@ export const TEMAS = [
 const CATEGORIAS = ["Todas", ...new Set(CIRUGIAS.map((p) => p.categoria))];
 
 export default {
-  scores: SCORES, cirugias: CIRUGIAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "de pediatría",
+  scores: [...SCORES, INFUSION], cirugias: CIRUGIAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "de pediatría",
   seccion: { icono: "📋", nombre: "Fichas", volver: "← Volver a fichas", buscar: "Buscar ficha...", cuenta: "fichas de pediatría", preparacion: "📋 Preparación", tecnica: "🔧 Técnica", despues: "🛌 Cuidados posteriores" },
 };

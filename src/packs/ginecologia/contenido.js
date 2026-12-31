@@ -1,6 +1,7 @@
 // Contenido de la Biblioteca para ginecología y obstetricia: scores, fichas y
 // temas de mapas. Propuesta aprobada por Sebastián; las dosis salen de la guía
 // internacional que se cita en `fuente` de cada ficha.
+import { INFUSION } from "../infusion";
 const SI_NO = (puntos) => [["No", 0], ["Sí", puntos]];
 
 // ─── Edad gestacional ───
@@ -300,6 +301,6 @@ export const TEMAS = [
 const CATEGORIAS = ["Todas", ...new Set(CIRUGIAS.map((p) => p.categoria))];
 
 export default {
-  scores: SCORES, cirugias: CIRUGIAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "de ginecología y obstetricia",
+  scores: [...SCORES, INFUSION], cirugias: CIRUGIAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "de ginecología y obstetricia",
   seccion: { icono: "📋", nombre: "Fichas", volver: "← Volver a fichas", buscar: "Buscar ficha...", cuenta: "fichas de ginecología y obstetricia", preparacion: "📋 Preparación", tecnica: "🔪 Técnica", despues: "🛌 Cuidados posteriores" },
 };
