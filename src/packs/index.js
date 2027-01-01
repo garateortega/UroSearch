@@ -84,6 +84,7 @@ export function esp() {
     esUrologia: false,
     Nombre: valida ? nombre : "",
     de: valida ? " de " + nombre.toLowerCase() : "",
+    contenido: pack.contenido,   // el general: urgencias comunes
     especialista: valida ? "médico especialista en " + nombre.toLowerCase() : "médico especialista",
   };
 }

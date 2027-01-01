@@ -5,6 +5,7 @@
 // ============================================================
 import { useState } from "react";
 import { supabase } from "./supabase";
+import OpcionesEspecialidad from "./OpcionesEspecialidad";
 import { crearEvolucion, actualizarPaciente } from "./pacientes";
 import { claveEspecialidad, nombreEspecialidad, especialidadesDe, textoEspecialidades, ESPECIALIDADES_EXTRA, VARIAS_ESPECIALIDADES } from "./multiespecialidad";
 
@@ -210,7 +211,7 @@ export function EspecialidadesExtraAdmin({ usuario, onCambio, confirmar, avisar 
         if (e) guardar([...extra, e], `¿Agregar ${e} a ${usuario.nombre}?\n\nPodrá cambiar entre sus especialidades y, en los grupos multiespecialidad, modificar a los pacientes a cargo de ${e}.`);
       }} style={{ padding: "4px 8px", fontSize: "var(--fs-0)", borderRadius: 6, border: "0.5px solid var(--borde)", background: "var(--superficie)", color: "var(--texto-sec)" }}>
         <option value="">+ Otra especialidad</option>
-        {ESPECIALIDADES_EXTRA.filter((e) => !usadas.includes(claveEspecialidad(e))).map((e) => <option key={e} value={e}>{e}</option>)}
+        <OpcionesEspecialidad lista={ESPECIALIDADES_EXTRA.filter((e) => !usadas.includes(claveEspecialidad(e)))} />
       </select>
     </div>
   );
@@ -244,7 +245,7 @@ export function RotacionInterno({ currentUser, confirmar, avisar }) {
       <select id="rotacion-interno" disabled={ocupado} value={currentUser.rotacion || ""} onChange={(ev) => elegir(ev.target.value)}
         style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", fontSize: 16, borderRadius: 8, border: "0.5px solid var(--borde)", background: "var(--superficie)", color: "var(--texto)" }}>
         <option value="" disabled>Elige una especialidad…</option>
-        {ESPECIALIDADES_EXTRA.map((e) => <option key={e} value={e}>{e}</option>)}
+        <OpcionesEspecialidad lista={ESPECIALIDADES_EXTRA} />
       </select>
       {currentUser.rotacion && <button type="button" onClick={() => setAbierto(false)} style={{ background: "none", border: "none", padding: "8px 0 0", color: "var(--texto-sec)", fontSize: "var(--fs-1)", cursor: "pointer" }}>Cancelar</button>}
     </div>

@@ -46,7 +46,10 @@ import { aplicarIdentidad } from "./identidades";   // Camvebra · paso 4c: nomb
 import { puedeEditarPaciente, puedeEditarRegistro, esAnestesia, datosEspecialidad, INTERNOS_ESCRIBEN, VARIAS_ESPECIALIDADES, ESPECIALIDADES_EXTRA, claveEspecialidad, claveDelUsuario, nombreEspecialidad } from "./multiespecialidad";   // Camvebra: grupos con varias especialidades
 import HistorialPacientes from "./HistorialPacientes";   // quién hizo qué en cada paciente
 import { BIBLIOTECA_EXTRA, useFavoritos } from "./favoritos";
-import { ChecklistCrisis, Estrella, EnlacesPanel, ScoreInfusion } from "./BibliotecaExtra";   // checklist, favoritos, enlaces e infusiones (no en urosearch.com)
+import { ChecklistCrisis, Estrella, EnlacesPanel, BuscadorBiblioteca, ScoreInfusion } from "./BibliotecaExtra";   // checklist, favoritos, enlaces e infusiones (no en urosearch.com)
+import { tieneTurno } from "./turno";   // turno de urgencia: solo las especialidades que lo usan
+import TurnoPanel from "./TurnoPanel";
+import OpcionesEspecialidad from "./OpcionesEspecialidad";
 import { ScorePesos, ScoreASA, ScoreTokyo, ScoreGrupos, ScoreNumeros, ScoreGestacion, ScoreDosis } from "./ScoresCirugia";
 import { MultiespecialidadEquipo, EtiquetaEspecialidad, EspecialidadesACargo, NotaInterconsulta, EspecialidadesExtraAdmin, SelectorEspecialidad, RotacionInterno, AvisoSoloObserva, LogisticaCirugia, IngresoLectura } from "./GruposMultiespecialidad";
 import { AnunciosAdmin, ultimoAnuncioPara } from "./anunciosCamvebra";   // Camvebra: anuncios por especialidad
@@ -1427,7 +1430,7 @@ const fnOculta = (cfg, id) => Array.isArray(cfg?.ocultas) && cfg.ocultas.include
 const ICONO_SUBTAB = {
   // Hospital
   pacientes: "pacientes", tabla: "tabla", notas: "notas", prescripciones: "recetas",
-  interconsultas: "interconsultas", seguimiento: "seguimiento", comites: "comites", ingresos: "ingresos",
+  interconsultas: "interconsultas", seguimiento: "seguimiento", comites: "comites", ingresos: "ingresos", turno: "notificacion",
   // Biblioteca
   cirugias: "cirugias", videos: "videos", preguntas: "preguntas", medicamentos: "medicamentos",
   protocolos: "protocolos", scores: "scores", documentos: "notas", enlaces: "web",
@@ -3880,7 +3883,6 @@ function ProtocolosPanel({ currentUser, isAdmin, contexto, equipos = [] }) {
     return Object.keys(porCat).sort((a, b) => a.localeCompare(b, "es")).map((c) => [c, porCat[c]]);
   };
   const ajenosPorEsp = [...new Set(ajenos.map(claveDe))].sort((a, b) => nombreEspecialidad(a).localeCompare(nombreEspecialidad(b), "es")).map((e) => [e, ajenos.filter((p) => claveDe(p) === e)]);
-  const opcionesEsp = ESPECIALIDADES_EXTRA.map((e) => [claveEspecialidad(e), e]);
   const clasificar = async (p, e) => {
     const r = await clasificarProtocolo(p.id, e);
     if (!r.ok) return setMsg("⚠️ No se pudo cambiar la especialidad: " + r.error);
@@ -3893,7 +3895,7 @@ function ProtocolosPanel({ currentUser, isAdmin, contexto, equipos = [] }) {
 
   return (
     <div style={{ padding: 16, paddingBottom: "calc(110px + env(safe-area-inset-bottom, 0px))", flex: 1, minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch" }}>
-      <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="🔍 Buscar protocolo…" style={{ ...inp, marginBottom: 12 }} />
+      {!BIBLIOTECA_EXTRA && <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="🔍 Buscar protocolo…" style={{ ...inp, marginBottom: 12 }} />}
       {(() => {
         const enFoco = foco ? items.find((p) => String(p.id) === foco) : null;
         if (!enFoco) return null;
@@ -3922,7 +3924,7 @@ function ProtocolosPanel({ currentUser, isAdmin, contexto, equipos = [] }) {
           </div>
           {VARIAS_ESPECIALIDADES && (
             <select value={espNueva} onChange={(e) => setEspNueva(e.target.value)} aria-label="Especialidad del protocolo" style={{ ...inp, marginBottom: 8 }}>
-              {opcionesEsp.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+              <OpcionesEspecialidad lista={ESPECIALIDADES_EXTRA} valor={claveEspecialidad} />
             </select>
           )}
           <input ref={fileRef} type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => { const f = e.target.files?.[0] || null; setForm({ ...form, archivo: f, archivoNombre: f?.name || "" }); }} style={{ display: "none" }} />
@@ -3958,7 +3960,7 @@ function ProtocolosPanel({ currentUser, isAdmin, contexto, equipos = [] }) {
                   <button onClick={() => abrir(p)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "var(--fs-2)", color: "var(--primario)", fontWeight: 600, whiteSpace: "nowrap" }}>{abriendo === p.id ? "…" : "Abrir ↗"}</button>
                   {isAdmin && VARIAS_ESPECIALIDADES && (
                     <select value={claveDe(p)} onChange={(e) => clasificar(p, e.target.value)} aria-label={`Especialidad de ${p.titulo}`} title="Cambiar de especialidad" style={{ order: 9, flex: "1 0 100%", padding: "5px 6px", fontSize: "var(--fs-0)", border: "0.5px solid var(--borde)", borderRadius: 6, background: "var(--superficie)", color: "var(--texto-sec)" }}>
-                      {opcionesEsp.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+                      <OpcionesEspecialidad lista={ESPECIALIDADES_EXTRA} valor={claveEspecialidad} />
                     </select>
                   )}
                   {/* Borrar: el admin todo; el resto, lo propio o lo de su equipo. */}
@@ -4675,10 +4677,12 @@ function DiagnosticoPanel({ onClose }) {
 }
 // Opciones del registro: dependen del sitio (ver marca.js). En urosearch.com son las de siempre.
 const ESPECIALIDADES = MARCA.especialidades;
+// En Camvebra hay que elegirla: con una ya puesta, muchos quedarían en la primera sin notarlo.
+const ESP_INICIAL = VARIAS_ESPECIALIDADES ? "" : ESPECIALIDADES[0];
 
 // ─── Perfiles / roles y permisos ───────────────────────────────
 // admin: todo · urologo/residente: clínico completo · interno: estudio+chat, Hospital SOLO LECTURA
-// enfermeria: chat + Hospital (sin Biblioteca)
+// enfermeria: chat + Hospital (y Biblioteca, salvo en urosearch.com)
 const ROLES_ASIGNABLES = [["urologo",MARCA.etiquetaEspecialista],["residente","Residente"],["interno","Interno/a"],["enfermeria","Enfermería"]];
 const ROL_LABEL = { admin:"Administrador", urologo:MARCA.etiquetaEspecialista, residente:"Residente", interno:"Interno/a", enfermeria:"Enfermería" };
 // Un administrador puede además tener perfil clínico (perfiles.rol_clinico): ve
@@ -4701,7 +4705,7 @@ function tabsPorRol(rol, pendientesCount = 0, rolClinico = null) {
   const biblio = ["conocimiento","Biblioteca"];
   const logbook = ["logbook","Logbook"];
   if (rol === "admin") return [["admin",`🛡️ Administración${pendientesCount>0?` (${pendientesCount})`:""}`]];
-  if (rol === "enfermeria") return [chat, hospital];              // sin Biblioteca ni Logbook
+  if (rol === "enfermeria") return BIBLIOTECA_EXTRA ? [chat, hospital, biblio] : [chat, hospital];   // sin Logbook; en urosearch.com, tampoco Biblioteca
   // El logbook va segundo: es lo que sirve desde el primer día, sin equipo.
   return [chat, logbook, hospital, biblio];                       // urologo, residente, interno
 }
@@ -5195,7 +5199,7 @@ function pasosTutorial(rol, movil = false) {
     { uros: "hero", titulo: "¡Listo! 🎉", texto: `Los equipos y este mismo tutorial están en tu menú, arriba a la derecha, junto a los Términos y la Política de Privacidad. Ten presente que las imágenes clínicas se eliminan automáticamente a los 6 meses: lo que deba quedar permanente va a la ficha institucional. ${MARCA.nombre}${MARCA.tm} es una herramienta de apoyo, no un dispositivo médico.` },
   ];
   // Enfermería no ve Biblioteca ni Logbook; internos sí. Filtramos pasos cuyo tab no aplica.
-  const tabsFuera = rol === "enfermeria" ? ["conocimiento", "logbook"] : [];
+  const tabsFuera = rol === "enfermeria" ? (BIBLIOTECA_EXTRA ? ["logbook"] : ["conocimiento", "logbook"]) : [];
   return base.filter(p => !p.tab || !tabsFuera.includes(p.tab));
 }
 
@@ -6131,7 +6135,7 @@ function InputPassword({ value, onChange, placeholder, onKeyDown, disabled, esti
 function AuthScreen({ onLogin, aviso, onCerrarAviso }) {
   const [view, setView] = useState("welcome");
   const [reenviarA, setReenviarA] = useState(""); // correo sin confirmar al que se puede reenviar el link
-  const [form, setForm] = useState({ nombre:"", correo:"", especialidad:ESPECIALIDADES[0], password:"", password2:"", documento:null, documentoNombre:"" });
+  const [form, setForm] = useState({ nombre:"", correo:"", especialidad:ESP_INICIAL, password:"", password2:"", documento:null, documentoNombre:"" });
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [loading, setLoading] = useState(false);
@@ -6162,6 +6166,7 @@ function AuthScreen({ onLogin, aviso, onCerrarAviso }) {
     setError(""); setInfo("");
     if (!form.nombre.trim()) return setError("Ingresa tu nombre completo");
     if (!form.correo.trim() || !form.correo.includes("@")) return setError("Correo electrónico inválido");
+    if (!form.especialidad) return setError("Elige tu especialidad o cargo");
     const errPw = validarPasswordSegura(form.password);
     if (errPw) return setError(errPw);
     if (form.password !== form.password2) return setError("Las contraseñas no coinciden");
@@ -6206,7 +6211,7 @@ function AuthScreen({ onLogin, aviso, onCerrarAviso }) {
     setInfo((result.requiereConfirmacion
       ? "Solicitud enviada. Te llegará un correo con un link para confirmar tu dirección (revisa también el spam). Si el link vence, no importa: tu correo se confirma solo cuando el administrador aprueba la cuenta. Una vez aprobada, entra con tu correo y contraseña."
       : "Solicitud enviada. Podrás entrar con tu correo y contraseña cuando el administrador apruebe tu cuenta.") + notaDoc);
-    setForm({ nombre:"", correo:"", especialidad:ESPECIALIDADES[0], password:"", password2:"", documento:null, documentoNombre:"" });
+    setForm({ nombre:"", correo:"", especialidad:ESP_INICIAL, password:"", password2:"", documento:null, documentoNombre:"" });
   };
 
   const handleLogin = async () => {
@@ -6327,7 +6332,8 @@ function AuthScreen({ onLogin, aviso, onCerrarAviso }) {
       <input type="email" value={form.correo} onChange={e=>setForm({...form,correo:e.target.value})} placeholder={`tu.correo@${MARCA.dominioCorreo}`} style={inputStyle} disabled={loading}/>
       <label style={labelStyle}>Especialidad / cargo</label>
       <select value={form.especialidad} onChange={e=>setForm({...form,especialidad:e.target.value})} style={inputStyle} disabled={loading}>
-        {ESPECIALIDADES.map(e=><option key={e}>{e}</option>)}
+        {!ESP_INICIAL && <option value="" disabled>Elige tu especialidad…</option>}
+        <OpcionesEspecialidad/>
       </select>
       <label style={labelStyle}>Documento de respaldo</label>
       <div style={{fontSize:"var(--fs-0)",color:"var(--texto-ter)",marginBottom:6}}>Adjunta título de especialidad o carta de residencia (PDF/JPG/PNG, máx. 5 MB)</div>
@@ -7591,7 +7597,7 @@ function AdminPanel({ currentUser, setCurrentUser }) {
                 <select value={u.especialidad || ""} disabled={cambiandoEsp===u.id} onChange={e=>cambiarEspecialidad(u, e.target.value)} style={{padding:"4px 8px",fontSize:"var(--fs-1)",borderRadius:6,border:"0.5px solid var(--borde)",background:"var(--superficie)",color:"var(--texto)",cursor:"pointer",opacity:cambiandoEsp===u.id?0.6:1}}>
                   {!u.especialidad && <option value="" disabled>— Sin especialidad —</option>}
                   {u.especialidad && !ESPECIALIDADES.includes(u.especialidad) && <option value={u.especialidad}>{u.especialidad}</option>}
-                  {ESPECIALIDADES.map(x=><option key={x} value={x}>{x}</option>)}
+                  <OpcionesEspecialidad/>
                 </select>
               </div>
               <EspecialidadesExtraAdmin usuario={u} confirmar={uroConfirm} avisar={uroToast} onCambio={(extra)=>{
@@ -8998,7 +9004,7 @@ function CirugiasBiblioteca({ currentUser }) {
     <div style={{padding:"16px",flex:1,overflowY:"auto"}}>
       <div style={{marginBottom:14}}>        <div style={{fontSize:"var(--fs-2)",color:"var(--texto-sec)"}}>{T.cuenta ? `${cirugias.length} ${T.cuenta}` : <>{cirugias.length} procedimientos {adjetivo} estándar</>}</div>
       </div>
-      <input value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder={T.buscar} style={{...inputStyle, marginBottom:8}}/>
+      {!BIBLIOTECA_EXTRA && <input value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder={T.buscar} style={{...inputStyle, marginBottom:8}}/>}
       <div style={{display:"flex",gap:5,flexWrap:"wrap",marginBottom:14}}>
         {categorias.map(c => (
           <button key={c} onClick={()=>setFiltro(c)} style={{padding:"4px 10px",fontSize:"var(--fs-0)",fontWeight:filtro===c?500:400,borderRadius:14,cursor:"pointer",border:filtro===c?"none":"0.5px solid var(--borde)",background:filtro===c?"var(--primario)":"var(--superficie)",color:filtro===c?"var(--texto-inv)":"var(--texto-sec)"}}>{c}</button>
@@ -9025,10 +9031,13 @@ function CirugiasBiblioteca({ currentUser }) {
   );
 }
 
-function ConocimientoHub({ conocimiento, setConocimiento, isAdmin, currentUser, videos, setVideos, setPlayingVideo, imagenesChat, setImagenesChat, mapaTema, setMapaTema, mapaActual, setMapaActual, mapaLoading, generarMapa, topicOpen, setTopicOpen, mapasGuardados, onGuardarMapa, onEliminarMapa, onCargarMapaGuardado, guardandoMapa, subTab, setSubTab }) {
+function ConocimientoHub({ conocimiento, setConocimiento, isAdmin, currentUser, videos, setVideos, setPlayingVideo, imagenesChat, setImagenesChat, mapaTema, setMapaTema, mapaActual, setMapaActual, mapaLoading, generarMapa, topicOpen, setTopicOpen, mapasGuardados, onGuardarMapa, onEliminarMapa, onCargarMapaGuardado, guardandoMapa, subTab, setSubTab, puede }) {
+  const conBuscador = (secciones) => !BIBLIOTECA_EXTRA ? secciones : (
+    <BuscadorBiblioteca packId={packIdDelUsuario(currentUser)} fichas={biblioteca().cirugias} scores={biblioteca().scores} videos={videos} listarProtocolos={listarProtocolos} puede={puede}>{secciones}</BuscadorBiblioteca>
+  );
   return (
     <div style={{flex:1,display:"flex",flexDirection:"column",minHeight:0}}>
-
+      {conBuscador(<>
       {subTab === "mapas" && (
   <div style={{padding:"16px",flex:1,overflowY:"auto"}}>
     {/* MAPAS PRECARGADOS */}
@@ -9159,6 +9168,7 @@ function ConocimientoHub({ conocimiento, setConocimiento, isAdmin, currentUser, 
 
       {subTab === "documentos" && isAdmin && <ConocimientoPanel conocimiento={conocimiento} setConocimiento={setConocimiento} isAdmin={isAdmin}/>}
       {subTab === "imagenes" && isAdmin && <ImagenesChatPanel imagenesChat={imagenesChat} setImagenesChat={setImagenesChat} currentUser={currentUser}/>}
+      </>)}
     </div>
   );
 }
@@ -10088,6 +10098,9 @@ function HospitalPanel({ pacientes, setPacientes, currentUser, tablaCirugias, se
   const usuarioClinico = useUsuarioClinico(currentUser);
   const [mostrarEquipos, setMostrarEquipos] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false); // herramientas de la sección (desde el submenú)
+  const [turnoVista, setTurnoVista] = useState(null); // formulario o entrega abiertos en Turno
+  useBackClose(!!turnoVista, () => setTurnoVista(null));
+  useEffect(() => { setTurnoVista(null); }, [subTab, contexto]);
   const config = useConfig();
 
   // Acciones enviadas desde el submenú de la pestaña Hospital
@@ -10130,6 +10143,7 @@ function HospitalPanel({ pacientes, setPacientes, currentUser, tablaCirugias, se
       {internoEscribe && currentUser.rol === "interno" && <RotacionInterno currentUser={currentUser} confirmar={uroConfirm} avisar={uroToast} />}
       {subTab === "pacientes" && <PacientesPanel esInterno={internoEscribe} puedeCertificar={esUrologo} pacientes={pacientes} setPacientes={setPacientes} currentUser={currentUser} contexto={contexto} equipos={equipos} misServiciosLista={misServiciosLista} setMisServiciosLista={setMisServiciosLista} loadingPacientes={loadingPacientes} setLoadingPacientes={setLoadingPacientes} pendientes={pendientes} setPendientes={setPendientes} toolsOpen={toolsOpen} soloLectura={soloLectura && !internoEscribe} ingresoPrefill={ingresoPrefill} setIngresoPrefill={setIngresoPrefill}/>}
       {subTab === "tabla" && <TablaQuirurgicaPanel tablaCirugias={tablaCirugias} setTablaCirugias={setTablaCirugias} currentUser={currentUser} contexto={contexto} equipos={equipos} loadingCirugias={loadingCirugias} setLoadingCirugias={setLoadingCirugias} setPacientes={setPacientes} toolsOpen={toolsOpen} soloLectura={soloLectura}/>}
+      {subTab === "turno" && tieneTurno(currentUser) && <TurnoPanel key={contexto} currentUser={currentUser} contexto={contexto} equipo={equipoActual} soloLectura={soloLectura && !internoEscribe} vista={turnoVista} setVista={setTurnoVista} notificar={crearNotificacion}/>}
       {subTab === "notas" && <NotasPanel currentUser={currentUser} contexto={contexto} equipos={equipos}/>}
       {subTab === "prescripciones" && esUrologo && <PrescripcionesPanel currentUser={currentUser}/>}
       {subTab === "interconsultas" && <InterconsultasPanel currentUser={usuarioClinico} contexto={contexto} equipo={equipoActual}/>}
@@ -18231,13 +18245,15 @@ const [loadingPacientes, setLoadingPacientes] = useState(false);
   }, [currentUser?.id]);
   useEffect(() => {
     if (!currentUser?.id || !prefsRestauradas.current) return;
-    const id = setTimeout(() => { marcarFlagVisto(currentUser.id, "tab", tab); marcarFlagVisto(currentUser.id, "subtab_hospital", subTabHospital); }, 2500);
+    const id = setTimeout(() => { marcarFlagVisto(currentUser.id, "tab", tab); marcarFlagVisto(currentUser.id, "subtab_hospital", subTabHospital === "turno" ? "pacientes" : subTabHospital); }, 2500);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, subTabHospital]);
   const [subTabLogbook, setSubTabLogbook] = useState(() => { try { return localStorage.getItem("uro_subtab_logbook") || "lista"; } catch { return "lista"; } });
   useEffect(() => { try { localStorage.setItem("uro_subtab_logbook", subTabLogbook); } catch {} }, [subTabLogbook]);
-  const [subTabBiblio, setSubTabBiblio] = useState("protocolos");
+  // Sin elegir: se abre en Fichas donde las hay. Urología y urosearch.com, en Protocolos.
+  const [subTabBiblioElegida, setSubTabBiblio] = useState(null);
+  const subTabBiblio = subTabBiblioElegida || (BIBLIOTECA_EXTRA && currentUser && packIdDelUsuario(currentUser) !== "urologia" ? "cirugias" : "protocolos");
   const [contexto, setContexto] = useState(() => {
     try { return localStorage.getItem("uro_equipo_preferido") || localStorage.getItem("uro_contexto") || "personal"; } catch { return "personal"; }
   });
@@ -18305,7 +18321,8 @@ const [loadingPacientes, setLoadingPacientes] = useState(false);
 
   // Si la configuración oculta la sección activa, volver a la primera
   useEffect(() => {
-    if ((subTabHospital === "tabla" && fnOculta(config, "hosp:tabla")) ||
+    if ((subTabHospital === "turno" && currentUser && !tieneTurno(currentUser)) ||
+        (subTabHospital === "tabla" && fnOculta(config, "hosp:tabla")) ||
         (subTabHospital === "notas" && fnOculta(config, "hosp:notas")) ||
         (subTabHospital === "prescripciones" && fnOculta(config, "hosp:prescripciones")) ||
         (subTabHospital === "interconsultas" && fnOculta(config, "hosp:interconsultas")) ||
@@ -18315,7 +18332,7 @@ const [loadingPacientes, setLoadingPacientes] = useState(false);
         (subTabBiblio === "medicamentos" && fnOculta(config, "biblio:medicamentos")) ||
         (subTabBiblio === "protocolos" && fnOculta(config, "biblio:protocolos")) ||
         (subTabBiblio === "scores" && fnOculta(config, "biblio:scores"))) setSubTabBiblio("cirugias");
-  }, [config, subTabHospital, subTabBiblio]);
+  }, [config, subTabHospital, subTabBiblio, currentUser]);
 
   // Si la pestaña activa quedó oculta por configuración, volver al chat
   useEffect(() => {
@@ -18410,7 +18427,8 @@ const [guardandoMapa, setGuardandoMapa] = useState(false);
       setTab(propia);
     } else setTab(d.tab);
     if (d.tab === "hospital" && d.contexto) setContexto(d.contexto);
-    if (d.tab === "hospital" && d.sub) setSubTabHospital(d.sub);
+    // Los avisos del turno dicen «tabla» para quien los abra donde no existe esa sección.
+    if (d.tab === "hospital" && d.sub) setSubTabHospital(d.turno && tieneTurno(currentUser) ? "turno" : d.sub);
     if (d.tab === "logbook" && d.sub) setSubTabLogbook(d.sub);
     if (d.tab === "conocimiento" && d.sub) setSubTabBiblio(d.sub);
     setSubmenuOpen(false);
@@ -18857,7 +18875,7 @@ const eliminarConv = async (conversacionId) => {
   if (currentUser?.id) {
     try {
       await Promise.race([
-        (async () => { await marcarFlagVisto(currentUser.id, "tab", tab); await marcarFlagVisto(currentUser.id, "subtab_hospital", subTabHospital); })(),
+        (async () => { await marcarFlagVisto(currentUser.id, "tab", tab); await marcarFlagVisto(currentUser.id, "subtab_hospital", subTabHospital === "turno" ? "pacientes" : subTabHospital); })(),
         new Promise((res) => setTimeout(res, 1500)),
       ]);
     } catch {}
@@ -19726,6 +19744,7 @@ if (!currentUser) {
       titulo: "Hospital",
       secciones: [
         ["pacientes", "👥 Pacientes"],
+        ...(tieneTurno(currentUser) ? [["turno", "🚨 Turno de urgencia"]] : []),
         ...(!fnOculta(config, "hosp:tabla") ? [["tabla", "📋 Tabla"]] : []),
         ["ingresos", "📥 Ingresos"],
         ["comites", "🎗️ Comités"],
@@ -19989,7 +20008,7 @@ if (!currentUser) {
       {tab==="admin" && isAdmin && <AdminPanel currentUser={currentUser} setCurrentUser={setCurrentUser}/>}
       {tab==="logbook" && <LogbookPanel currentUser={usuarioClinico} equipos={equipos} contexto={contexto} vista={subTabLogbook} setVista={setSubTabLogbook} pack={packDelUsuario(usuarioClinico)}/>}
       {(tab==="hospital" || promovida?.padre==="hospital") && <HospitalPanel pacientes={pacientes} setPacientes={setPacientes} currentUser={currentUser} tablaCirugias={tablaCirugias} setTablaCirugias={setTablaCirugias} misServiciosLista={misServiciosLista} setMisServiciosLista={setMisServiciosLista} loadingPacientes={loadingPacientes} setLoadingPacientes={setLoadingPacientes} loadingCirugias={loadingCirugias} setLoadingCirugias={setLoadingCirugias} loadingPendientes={loadingPendientes} setLoadingPendientes={setLoadingPendientes} pendientes={pendientes} setPendientes={setPendientes} equipos={equipos} setEquipos={setEquipos} invitacionesPendientes={invitacionesPendientes} setInvitacionesPendientes={setInvitacionesPendientes} users={users} subTab={promovida?.padre==="hospital" ? promovida.sub : subTabHospital} setSubTab={promovida?.padre==="hospital" ? (()=>{}) : setSubTabHospital} contexto={contexto} setContexto={setContexto} ingresoPrefill={ingresoPrefill} setIngresoPrefill={setIngresoPrefill}/>}
-      {(tab==="conocimiento" || promovida?.padre==="conocimiento") && <ConocimientoHub conocimiento={conocimiento} setConocimiento={setConocimiento} isAdmin={isAdmin} currentUser={currentUser} videos={videos} setVideos={setVideos} setPlayingVideo={setPlayingVideo} imagenesChat={imagenesChat} setImagenesChat={setImagenesChat} mapaTema={mapaTema} setMapaTema={setMapaTema} mapaActual={mapaActual} setMapaActual={setMapaActual} mapaLoading={mapaLoading} generarMapa={generarMapa} topicOpen={topicOpen} setTopicOpen={setTopicOpen} mapasGuardados={mapasGuardados} onGuardarMapa={handleGuardarMapa} onEliminarMapa={handleEliminarMapa} onCargarMapaGuardado={cargarMapaGuardado} guardandoMapa={guardandoMapa} subTab={promovida?.padre==="conocimiento" ? promovida.sub : subTabBiblio} setSubTab={promovida?.padre==="conocimiento" ? (()=>{}) : setSubTabBiblio}/>}
+      {(tab==="conocimiento" || promovida?.padre==="conocimiento") && <ConocimientoHub conocimiento={conocimiento} setConocimiento={setConocimiento} isAdmin={isAdmin} currentUser={currentUser} videos={videos} setVideos={setVideos} setPlayingVideo={setPlayingVideo} imagenesChat={imagenesChat} setImagenesChat={setImagenesChat} mapaTema={mapaTema} setMapaTema={setMapaTema} mapaActual={mapaActual} setMapaActual={setMapaActual} mapaLoading={mapaLoading} generarMapa={generarMapa} topicOpen={topicOpen} setTopicOpen={setTopicOpen} mapasGuardados={mapasGuardados} onGuardarMapa={handleGuardarMapa} onEliminarMapa={handleEliminarMapa} onCargarMapaGuardado={cargarMapaGuardado} guardandoMapa={guardandoMapa} subTab={promovida?.padre==="conocimiento" ? promovida.sub : subTabBiblio} setSubTab={promovida?.padre==="conocimiento" ? (()=>{}) : setSubTabBiblio} puede={puedeAbrir}/>}
       {tab==="videos" && <VideoLibrary videos={videos} setVideos={setVideos} isAdmin={isAdmin} setPlayingVideo={setPlayingVideo}/>}
 
       {tab==="chat" && (

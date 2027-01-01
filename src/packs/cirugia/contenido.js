@@ -1,6 +1,20 @@
 // Contenido de la Biblioteca para cirugía general: scores, técnicas y temas de
 // mapas. Viene de SurgicSearch, con los ajustes clínicos aprobados por Sebastián.
 import { INFUSION } from "../infusion";
+import urgencia from "../urgencia/contenido";
+import { CIRUGIAS as FICHAS_AN } from "../anestesia/contenido";
+
+// Fichas de otras especialidades que sirven en el turno de cirugía. Son las mismas:
+// corregirlas en su pack las corrige aquí. Solo cambia en qué categoría se listan.
+const traer = (fichas, ids, categoria) => ids.map((id) => fichas.find((f) => f.id === id)).filter(Boolean).map((f) => ({ ...f, categoria }));
+const COMPARTIDAS = [
+  ...traer(urgencia.cirugias, ["mi-sepsis", "mi-hda"], "Urgencias"),
+  ...traer(FICHAS_AN, ["an-hemorragia"], "Urgencias"),
+  ...traer(urgencia.cirugias, ["ur-paro", "ur-anafilaxia"], "Urgencias"),
+  ...traer(urgencia.cirugias, ["ur-politrauma", "ur-quemaduras"], "Trauma"),
+  ...traer(urgencia.cirugias, ["ur-drenaje-pleural", "ur-sutura"], "Procedimientos"),
+];
+
 export const SCORES = [
   {
     id: "alvarado", nombre: "Alvarado", desc: "Probabilidad de apendicitis aguda", tipo: "pesos", max: 10,
@@ -127,6 +141,10 @@ export const TEMAS = [
 ];
 
 // Solo las categorías que tienen algo: así ninguna se abre vacía.
-const CATEGORIAS = ["Todas", ...new Set(CIRUGIAS.map((p) => p.categoria))];
+const FICHAS = [...CIRUGIAS, ...COMPARTIDAS];
+const CATEGORIAS = ["Todas", ...new Set(FICHAS.map((p) => p.categoria))];
 
-export default { scores: [...SCORES, INFUSION], cirugias: CIRUGIAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "quirúrgicos" };
+export default {
+  scores: [...SCORES, INFUSION], cirugias: FICHAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "quirúrgicos",
+  seccion: { icono: "📋", nombre: "Fichas", volver: "← Volver a fichas", buscar: "Buscar ficha...", cuenta: "fichas de cirugía general", preparacion: "📋 Preparación preoperatoria", tecnica: "🔪 Técnica quirúrgica", despues: "🛌 Manejo postoperatorio" },
+};

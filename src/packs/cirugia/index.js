@@ -24,6 +24,7 @@ export default {
   id: "cirugia",
   nombre: "Cirugía",
   logbook,
+  turno: true,   // sección «Turno» en Servicio (src/turno.js)
   // En surgicsearch.com vale para todos, aunque el perfil diga otra especialidad.
   textosApp: {
     esUrologia: false, Nombre: "Cirugía", de: " de cirugía", especialista: "médico cirujano",

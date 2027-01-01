@@ -2,6 +2,7 @@
 // temas de mapas. Propuesta aprobada por Sebastián; las dosis salen de la guía
 // que se cita en `fuente` de cada ficha.
 import { INFUSION } from "../infusion";
+import { CIRUGIAS as FICHAS_MI } from "../medicina_interna/contenido";
 export const SCORES = [
   { id: "asa", nombre: "ASA-PS", desc: "Estado físico preoperatorio (ASA)", tipo: "asa" },
   {
@@ -157,10 +158,12 @@ export const TEMAS = [
   { id: "especiales", label: "Poblaciones especiales", subtopics: ["Anestesia obstétrica", "Anestesia pediátrica", "Anestesia en el adulto mayor", "Anestesia en obesidad"] },
 ];
 
-const CATEGORIAS = ["Todas", ...new Set(CIRUGIAS.map((p) => p.categoria))];
+// La hiperkalemia es la misma ficha de medicina interna: corregirla allá la corrige aquí.
+const FICHAS = [...CIRUGIAS, ...FICHAS_MI.filter((f) => f.id === "mi-hiperkalemia").map((f) => ({ ...f, categoria: "Crisis" }))];
+const CATEGORIAS = ["Todas", ...new Set(FICHAS.map((p) => p.categoria))];
 
 export default {
-  scores: [...SCORES, INFUSION], cirugias: CIRUGIAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "de anestesiología",
+  scores: [...SCORES, INFUSION], cirugias: FICHAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "de anestesiología",
   // La sección «Cirugías» de la Biblioteca, con el nombre que le calza.
-  seccion: { icono: "💉", nombre: "Técnicas", volver: "← Volver a técnicas", buscar: "Buscar técnica o crisis...", cuenta: "técnicas y crisis de anestesiología", preparacion: "📋 Preparación", tecnica: "💉 Técnica", despues: "🛌 Cuidados posteriores" },
+  seccion: { icono: "📋", nombre: "Fichas", volver: "← Volver a fichas", buscar: "Buscar ficha...", cuenta: "fichas de anestesiología", preparacion: "📋 Preparación", tecnica: "💉 Técnica", despues: "🛌 Cuidados posteriores" },
 };

@@ -10,6 +10,7 @@
 //   colorPdf:        color del certificado del logbook [r, g, b]
 //   pack / packFijo: pack por defecto / pack obligatorio para todos
 //   especialidades:  opciones del registro ("Especialidad / cargo")
+//   gruposEspecialidades: las mismas, separadas por títulos en las listas (opcional)
 //   version:         versión visible de la marca (sin ella, la VERSION de App.jsx)
 //   anuncio:         novedades propias, en vez de los boletines de la base (que es
 //                    compartida con urosearch.com). Para otro anuncio, cambia el id.
@@ -17,6 +18,22 @@
 //   identidades:     si toma nombre, ícono y colores de identidades.js según el perfil
 //   identidadFija:   id de identidades.js que usa siempre, con o sin sesión
 // ============================================================
+// Especialidades de Camvebra, en el orden en que se muestran al asignarlas.
+const GRUPOS_CAMVEBRA = [
+  // Las que se forman en la UACh y ya tienen contenido (src/packs). Al sumar una, se mueve aquí.
+  ["Con contenido propio", [
+    "Anatomía Patológica", "Anestesiología", "Cirugía General", "Ginecología y Obstetricia", "Medicina de Urgencia",
+    "Medicina Familiar", "Medicina Interna", "Pediatría", "Psiquiatría", "Psiquiatría Infantil y del Adolescente",
+    "Traumatología y Ortopedia", "Urología",
+  ]],
+  ["Otras especialidades", [
+    "Cardiología", "Cirugía Plástica y Reconstructiva", "Dermatología", "Endocrinología", "Enfermedades Infecciosas",
+    "Gastroenterología", "Hematología", "Nefrología", "Neumología", "Neurología", "Oftalmología", "Oncología",
+    "Otorrinolaringología", "Radiología",
+  ]],
+  ["Otros cargos", ["Otra especialidad", "Interno/a", "Enfermería", "Otro"]],
+];
+
 const MARCAS = {
   urosearch: {
     nombre: "UroSearch",
@@ -87,15 +104,8 @@ const MARCAS = {
         "• Estamos en etapa inicial: el contenido de cada especialidad se irá sumando por etapas.",
       ].join("\n"),
     },
-    especialidades: [
-      "Anatomía Patológica", "Anestesiología", "Cardiología", "Cirugía General", "Cirugía Plástica y Reconstructiva",
-      "Dermatología", "Endocrinología", "Enfermedades Infecciosas", "Gastroenterología",
-      "Ginecología y Obstetricia", "Hematología", "Medicina de Urgencia", "Medicina Familiar",
-      "Medicina Interna", "Nefrología", "Neumología", "Neurología", "Oftalmología", "Oncología",
-      "Otorrinolaringología", "Pediatría", "Psiquiatría", "Psiquiatría Infantil y del Adolescente",
-      "Radiología", "Traumatología y Ortopedia", "Urología",
-      "Otra especialidad", "Interno/a", "Enfermería", "Otro",
-    ],
+    gruposEspecialidades: GRUPOS_CAMVEBRA,
+    especialidades: GRUPOS_CAMVEBRA.flatMap(([, nombres]) => nombres),
   },
   // surgicsearch.com. El logo y los colores salen de la identidad "cirugia".
   surgicsearch: {

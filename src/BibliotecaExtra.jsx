@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { uroToast, uroConfirm } from "./ui";
 import { enlacesDe } from "./packs/enlaces";
+import { irA } from "./navegacion";
 import { CANTIDADES, dosisDe, leerNumero, calcularInfusion, DOSIS } from "./packs/infusion";
 
 const tarjeta = { background: "var(--superficie)", border: "0.5px solid var(--borde)", borderRadius: 10 };
@@ -104,6 +105,69 @@ export function Estrella({ fav, id, nombre }) {
     <button type="button" aria-pressed={si} aria-label={`${si ? "Quitar de" : "Agregar a"} favoritos: ${nombre}`} title={si ? "Quitar de favoritos" : "Agregar a favoritos"} onClick={(e) => { e.stopPropagation(); fav.alternar(id); }}
       style={{ width: 40, height: 40, margin: "-8px -8px -8px 0", flexShrink: 0, background: "none", border: "none", cursor: "pointer", fontSize: 20, lineHeight: 1, color: si ? "var(--alerta)" : "var(--texto-ter)" }}>{si ? "★" : "☆"}</button>
   );
+}
+
+// ─── Buscador de toda la Biblioteca ───
+// Fichas, scores, protocolos, videos y enlaces con una sola búsqueda. Con texto,
+// los resultados ocupan el lugar de la sección abierta (`children`).
+const norm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+// Todas las palabras tienen que aparecer. Primero lo que calza en el título.
+function puntaje(palabras, titulo, resto) {
+  const t = norm(titulo), r = norm(resto);
+  if (!palabras.every((p) => t.includes(p) || r.includes(p))) return 0;
+  return 1 + palabras.filter((p) => t.includes(p)).length * 2 + (t.startsWith(palabras[0]) ? 1 : 0);
+}
+export function BuscadorBiblioteca({ packId, fichas, scores, videos, listarProtocolos, puede, children }) {
+  const [texto, setTexto] = useState("");
+  const [protocolos, setProtocolos] = useState(null);   // se piden con la primera búsqueda
+  const palabras = norm(texto).split(/\s+/).filter(Boolean);
+  const buscando = palabras.join("").length >= 2;
+  useEffect(() => {
+    if (!buscando || protocolos) return;
+    let vivo = true;
+    listarProtocolos().then((r) => { if (vivo) setProtocolos(r?.ok ? r.protocolos : []); }).catch(() => { if (vivo) setProtocolos([]); });
+    return () => { vivo = false; };
+  }, [buscando, protocolos, listarProtocolos]);
+
+  const { propios, comunes } = enlacesDe(packId);
+  const plano = (v) => (Array.isArray(v) ? v.join(" ") : v || "");
+  // [título, sección de la app, lista, título del elemento, detalle visible, texto extra que también se busca, destino]
+  const grupos = !buscando ? [] : [
+    ["📋 Fichas", "cirugias", fichas, (f) => f.titulo, (f) => f.categoria, (f) => f.descripcion, (f) => ({ tecnica: String(f.id) })],
+    ["🧮 Scores", "scores", scores, (s) => s.nombre, (s) => s.desc, () => "", (s) => ({ score: s.id })],
+    ["📘 Protocolos", "protocolos", protocolos || [], (p) => p.titulo, (p) => p.categoria, (p) => p.archivo_nombre, (p) => ({ protocolo: String(p.id) })],
+    ["📚 Videos", "videos", videos || [], (v) => v.titulo, (v) => v.categoria, (v) => [v.descripcion, plano(v.keywords), v.autor].join(" "), (v) => ({ video: String(v.id) })],
+    ["🌐 Enlaces", "enlaces", [...propios, ...comunes], (e) => e[0], (e) => e[1], () => "", null],
+  ].filter(([, sub]) => sub === "enlaces" || puede(sub)).map(([titulo, sub, lista, nombre, detalle, extra, destino]) => ({
+    titulo, sub, destino,
+    items: lista.map((x) => ({ x, nombre: nombre(x), detalle: detalle(x), p: puntaje(palabras, nombre(x), `${detalle(x) || ""} ${extra(x) || ""}`) }))
+      .filter((i) => i.p).sort((a, b) => b.p - a.p || a.nombre.localeCompare(b.nombre, "es")).slice(0, 12),
+  })).filter((g) => g.items.length);
+
+  const fila = { ...tarjeta, display: "block", width: "100%", boxSizing: "border-box", textAlign: "left", padding: "10px 12px", marginBottom: 6, cursor: "pointer", textDecoration: "none", fontFamily: "inherit" };
+  return (<>
+    <div style={{ padding: "12px 16px 0", position: "relative" }}>
+      <input type="text" inputMode="search" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="🔍 Buscar en toda la Biblioteca" aria-label="Buscar en toda la Biblioteca"
+        style={{ width: "100%", boxSizing: "border-box", padding: "10px 40px 10px 12px", fontSize: 16, borderRadius: 10, border: "1px solid var(--borde)", background: "var(--superficie)", color: "var(--texto)", fontFamily: "inherit" }} />
+      {texto && <button onClick={() => setTexto("")} aria-label="Borrar búsqueda" style={{ position: "absolute", right: 18, top: 12, width: 40, height: 40, background: "none", border: "none", color: "var(--texto-ter)", fontSize: 16, cursor: "pointer" }}>✕</button>}
+    </div>
+    {!buscando ? children : (
+      <div style={{ padding: 16, flex: 1, overflowY: "auto" }}>
+        {grupos.map((g) => (
+          <section key={g.sub} style={{ marginBottom: 14 }}>
+            <div style={{ fontSize: "var(--fs-1)", fontWeight: 700, color: "var(--primario)", marginBottom: 6 }}>{g.titulo}</div>
+            {g.items.map(({ x, nombre, detalle }, i) => {
+              const dentro = <><span style={{ display: "block", fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)" }}>{nombre}</span>{detalle && <span style={{ ...chico, display: "block" }}>{detalle}</span>}</>;
+              return g.destino
+                ? <button key={i} style={fila} onClick={() => { setTexto(""); irA({ tab: "conocimiento", sub: g.sub, ...g.destino(x) }); }}>{dentro}</button>
+                : <a key={i} style={fila} href={x[2]} target="_blank" rel="noopener noreferrer">{dentro}</a>;
+            })}
+          </section>
+        ))}
+        {!grupos.length && <div role="status" style={{ ...chico, textAlign: "center", padding: "28px 0" }}>{protocolos ? "No hay resultados. Prueba con otra palabra." : "Buscando…"}</div>}
+      </div>
+    )}
+  </>);
 }
 
 // ─── Enlaces ───
