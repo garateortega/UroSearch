@@ -3,6 +3,8 @@
 import { INFUSION } from "../infusion";
 import urgencia from "../urgencia/contenido";
 import { CIRUGIAS as FICHAS_AN } from "../anestesia/contenido";
+import { ANESTESICO_LOCAL } from "../anestesia/dosis";
+import { URGENCIAS } from "./urgencias";
 
 // Fichas de otras especialidades que sirven en el turno de cirugía. Son las mismas:
 // corregirlas en su pack las corrige aquí. Solo cambia en qué categoría se listan.
@@ -141,10 +143,10 @@ export const TEMAS = [
 ];
 
 // Solo las categorías que tienen algo: así ninguna se abre vacía.
-const FICHAS = [...CIRUGIAS, ...COMPARTIDAS];
+const FICHAS = [...CIRUGIAS, ...URGENCIAS, ...COMPARTIDAS];
 const CATEGORIAS = ["Todas", ...new Set(FICHAS.map((p) => p.categoria))];
 
 export default {
-  scores: [...SCORES, INFUSION], cirugias: FICHAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "quirúrgicos",
+  scores: [...SCORES, ANESTESICO_LOCAL, INFUSION], cirugias: FICHAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "quirúrgicos",
   seccion: { icono: "📋", nombre: "Fichas", volver: "← Volver a fichas", buscar: "Buscar ficha...", cuenta: "fichas de cirugía general", preparacion: "📋 Preparación preoperatoria", tecnica: "🔪 Técnica quirúrgica", despues: "🛌 Manejo postoperatorio" },
 };

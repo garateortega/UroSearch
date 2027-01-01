@@ -3,6 +3,7 @@
 // que se cita en `fuente` de cada ficha.
 import { INFUSION } from "../infusion";
 import { CIRUGIAS as FICHAS_MI } from "../medicina_interna/contenido";
+import { ANESTESICO_LOCAL, EMERGENCIA_PEDIATRICA } from "./dosis";
 export const SCORES = [
   { id: "asa", nombre: "ASA-PS", desc: "Estado físico preoperatorio (ASA)", tipo: "asa" },
   {
@@ -163,7 +164,7 @@ const FICHAS = [...CIRUGIAS, ...FICHAS_MI.filter((f) => f.id === "mi-hiperkalemi
 const CATEGORIAS = ["Todas", ...new Set(FICHAS.map((p) => p.categoria))];
 
 export default {
-  scores: [...SCORES, INFUSION], cirugias: FICHAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "de anestesiología",
+  scores: [...SCORES, ANESTESICO_LOCAL, EMERGENCIA_PEDIATRICA, INFUSION], cirugias: FICHAS, categorias: CATEGORIAS, temas: TEMAS, adjetivo: "de anestesiología",
   // La sección «Cirugías» de la Biblioteca, con el nombre que le calza.
   seccion: { icono: "📋", nombre: "Fichas", volver: "← Volver a fichas", buscar: "Buscar ficha...", cuenta: "fichas de anestesiología", preparacion: "📋 Preparación", tecnica: "💉 Técnica", despues: "🛌 Cuidados posteriores" },
 };

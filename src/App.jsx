@@ -46,7 +46,7 @@ import { aplicarIdentidad } from "./identidades";   // Camvebra · paso 4c: nomb
 import { puedeEditarPaciente, puedeEditarRegistro, esAnestesia, datosEspecialidad, INTERNOS_ESCRIBEN, VARIAS_ESPECIALIDADES, ESPECIALIDADES_EXTRA, claveEspecialidad, claveDelUsuario, nombreEspecialidad } from "./multiespecialidad";   // Camvebra: grupos con varias especialidades
 import HistorialPacientes from "./HistorialPacientes";   // quién hizo qué en cada paciente
 import { BIBLIOTECA_EXTRA, useFavoritos } from "./favoritos";
-import { ChecklistCrisis, Estrella, EnlacesPanel, BuscadorBiblioteca, ScoreInfusion } from "./BibliotecaExtra";   // checklist, favoritos, enlaces e infusiones (no en urosearch.com)
+import { ChecklistCrisis, Estrella, ListaFichas, EnlacesPanel, BuscadorBiblioteca, ScoreInfusion } from "./BibliotecaExtra";   // checklist, favoritos, enlaces e infusiones (no en urosearch.com)
 import { tieneTurno } from "./turno";   // turno de urgencia: solo las especialidades que lo usan
 import TurnoPanel from "./TurnoPanel";
 import OpcionesEspecialidad from "./OpcionesEspecialidad";
@@ -8937,6 +8937,7 @@ function CirugiasBiblioteca({ currentUser }) {
   const [busqueda, setBusqueda] = useState("");
   const [filtroGuardado, setFiltro] = usePersistedState("uro_cir_filtro", "Todas");
   const filtro = categorias.includes(filtroGuardado) ? filtroGuardado : "Todas";
+  const [abiertas, setAbiertas] = useState({});   // categorías plegadas o abiertas a mano (ListaFichas)
   useEffect(() => {
     const f = () => { const id = tomarApertura("tecnica"); const p = id && biblioteca().cirugias.find((x) => String(x.id) === String(id)); if (p) setSeleccionado(p); };
     f();
@@ -8963,7 +8964,7 @@ function CirugiasBiblioteca({ currentUser }) {
     return (
       <div style={{padding:"16px",flex:1,overflowY:"auto"}}>
         <button onClick={()=>setSeleccionado(null)} style={{background:"none",border:"none",color:"var(--texto-sec)",fontSize:"var(--fs-2)",cursor:"pointer",marginBottom:12,padding:0}}>{T.volver}</button>
-        <div style={{background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"16px",marginBottom:14}}>
+        <div style={{background:"var(--superficie)",border:"0.5px solid var(--borde)",borderRadius:10,padding:"16px",marginBottom:14,...(BIBLIOTECA_EXTRA && seleccionado.tipo === "crisis" && !seleccionado.rotulos ? {background:"var(--peligro-bg)",borderColor:"var(--peligro)"} : {})}}>
           <div style={{fontSize:"var(--fs-0)",fontWeight:500,color:"var(--primario)",marginBottom:4}}>{seleccionado.categoria}</div>
           <div style={{fontSize:18,fontWeight:600,color:"var(--texto)",marginBottom:8}}>{seleccionado.titulo} <Estrella fav={fav} id={"f:" + seleccionado.id} nombre={seleccionado.titulo} /></div>
           <div style={{fontSize:"var(--fs-2)",color:"var(--texto-sec)",lineHeight:1.5,marginBottom:10}}>{seleccionado.descripcion}</div>
@@ -9005,6 +9006,7 @@ function CirugiasBiblioteca({ currentUser }) {
       <div style={{marginBottom:14}}>        <div style={{fontSize:"var(--fs-2)",color:"var(--texto-sec)"}}>{T.cuenta ? `${cirugias.length} ${T.cuenta}` : <>{cirugias.length} procedimientos {adjetivo} estándar</>}</div>
       </div>
       {!BIBLIOTECA_EXTRA && <input value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder={T.buscar} style={{...inputStyle, marginBottom:8}}/>}
+      {BIBLIOTECA_EXTRA ? <ListaFichas fichas={cirugias} fav={fav} abiertas={abiertas} setAbiertas={setAbiertas} onAbrir={setSeleccionado} /> : (<>
       <div style={{display:"flex",gap:5,flexWrap:"wrap",marginBottom:14}}>
         {categorias.map(c => (
           <button key={c} onClick={()=>setFiltro(c)} style={{padding:"4px 10px",fontSize:"var(--fs-0)",fontWeight:filtro===c?500:400,borderRadius:14,cursor:"pointer",border:filtro===c?"none":"0.5px solid var(--borde)",background:filtro===c?"var(--primario)":"var(--superficie)",color:filtro===c?"var(--texto-inv)":"var(--texto-sec)"}}>{c}</button>
@@ -9027,6 +9029,7 @@ function CirugiasBiblioteca({ currentUser }) {
           ))}
         </div>
       )}
+      </>)}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 // ============================================================
-// EXTRAS DE LA BIBLIOTECA: checklist de crisis, favoritos, enlaces y
+// EXTRAS DE LA BIBLIOTECA: lista plegable, checklist de crisis, favoritos, enlaces y
 // calculadora de infusión. En urosearch.com están apagados (BIBLIOTECA_EXTRA, en favoritos.js).
 // ============================================================
 import { useEffect, useState } from "react";
@@ -104,6 +104,48 @@ export function Estrella({ fav, id, nombre }) {
   return (
     <button type="button" aria-pressed={si} aria-label={`${si ? "Quitar de" : "Agregar a"} favoritos: ${nombre}`} title={si ? "Quitar de favoritos" : "Agregar a favoritos"} onClick={(e) => { e.stopPropagation(); fav.alternar(id); }}
       style={{ width: 40, height: 40, margin: "-8px -8px -8px 0", flexShrink: 0, background: "none", border: "none", cursor: "pointer", fontSize: 20, lineHeight: 1, color: si ? "var(--alerta)" : "var(--texto-ter)" }}>{si ? "★" : "☆"}</button>
+  );
+}
+
+// ─── Lista de fichas por categoría ───
+// Cada categoría se pliega. Las de urgencia van primero y en rojo; antes, los favoritos.
+const ICONOS = [
+  [/urgenci|crisis/i, "🚨"], [/trauma|fractura/i, "🦴"], [/procedimiento|acceso/i, "💉"], [/abdomen/i, "🩻"], [/hepato|digest/i, "🩺"],
+  [/pared|hernia/i, "🧵"], [/coloproct/i, "🩺"], [/vía aérea/i, "🌬️"], [/neuroaxial|regional/i, "💉"], [/fármaco/i, "💊"], [/sala|cuidad/i, "🛏️"],
+  [/oncolog/i, "🎗️"], [/litiasis/i, "🪨"], [/prevención|etapas/i, "🌱"], [/mental|ánimo|trastorno|neurodesarrollo/i, "🧠"], [/citolog|muestra|técnica|informe|autopsia/i, "🔬"],
+];
+const esUrgencia = (cat) => /urgenci|crisis/i.test(cat);
+export function ListaFichas({ fichas, fav, abiertas, setAbiertas, onAbrir }) {
+  const cats = [...new Set(fichas.map((f) => f.categoria))].sort((a, b) => esUrgencia(b) - esUrgencia(a));   // dentro de cada grupo queda el orden del pack
+  const favoritas = fichas.filter((f) => fav.favoritos?.includes("f:" + f.id));
+  const grupos = [...(favoritas.length ? [["Favoritos", favoritas]] : []), ...cats.map((c) => [c, fichas.filter((f) => f.categoria === c)])];
+  const estaAbierta = (c) => abiertas[c] ?? (c === "Favoritos" || c === cats[0]);   // parte con la primera abierta
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {grupos.map(([c, lista]) => {
+        const si = estaAbierta(c), roja = esUrgencia(c);
+        return (
+          <section key={c} style={{ ...tarjeta, overflow: "hidden", flexShrink: 0, borderColor: roja ? "var(--peligro)" : "var(--borde)" }}>
+            <button type="button" aria-expanded={si} onClick={() => setAbiertas((a) => ({ ...a, [c]: !si }))}
+              style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: 52, padding: "10px 14px", border: "none", cursor: "pointer", textAlign: "left", fontFamily: "inherit", background: roja ? "var(--peligro-bg)" : "transparent", color: roja ? "var(--peligro)" : "var(--texto)" }}>
+              <span aria-hidden="true" style={{ fontSize: 20, width: 26, textAlign: "center" }}>{c === "Favoritos" ? "⭐" : ICONOS.find(([r]) => r.test(c))?.[1] || "📋"}</span>
+              <span style={{ flex: 1, fontSize: "var(--fs-3)", fontWeight: 600 }}>{c}</span>
+              <span style={{ fontSize: "var(--fs-1)", color: roja ? "var(--peligro)" : "var(--texto-sec)" }}>{lista.length}</span>
+              <span aria-hidden="true" style={{ fontSize: 12, transform: si ? "rotate(180deg)" : "none" }}>▼</span>
+            </button>
+            {si && lista.map((f) => (
+              <div key={f.id} style={{ display: "flex", alignItems: "center", borderTop: "0.5px solid var(--borde)", paddingRight: 14 }}>
+                <button type="button" onClick={() => onAbrir(f)} style={{ flex: 1, minWidth: 0, padding: "10px 8px 10px 14px", background: "none", border: "none", cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
+                  <span style={{ display: "block", fontSize: "var(--fs-2)", fontWeight: 600, color: "var(--texto)" }}>{f.titulo}</span>
+                  <span style={{ ...chico, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.descripcion}</span>
+                </button>
+                <Estrella fav={fav} id={"f:" + f.id} nombre={f.titulo} />
+              </div>
+            ))}
+          </section>
+        );
+      })}
+    </div>
   );
 }
 
